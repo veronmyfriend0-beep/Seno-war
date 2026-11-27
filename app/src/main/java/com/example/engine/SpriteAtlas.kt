@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 data class SpriteSheetSpec(
@@ -62,6 +64,12 @@ class SpriteAtlas private constructor(
     companion object {
         @Volatile private var cached: SpriteAtlas? = null
 
+        fun cachedOrNull(): SpriteAtlas? = cached
+
+        suspend fun loadAsync(context: Context): SpriteAtlas = withContext(Dispatchers.IO) {
+            load(context)
+        }
+
         fun load(context: Context): SpriteAtlas {
             cached?.let { return it }
             synchronized(this) {
@@ -70,6 +78,10 @@ class SpriteAtlas private constructor(
                 val jsonText = assetManager.open("game/sprites.json").bufferedReader().use { it.readText() }
                 val root = JSONObject(jsonText)
                 val map = mutableMapOf<String, SpriteSheetSpec>()
+                val decodeOpts = BitmapFactory.Options().apply {
+                    inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                    inScaled = false
+                }
                 val keys = root.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
@@ -81,7 +93,7 @@ class SpriteAtlas private constructor(
                     val frameW = obj.optInt("frameWidth", width)
                     val frameH = obj.optInt("frameHeight", height)
                     val bmp = assetManager.open("game/$file").use { stream ->
-                        BitmapFactory.decodeStream(stream).asImageBitmap()
+                        BitmapFactory.decodeStream(stream, null, decodeOpts)!!.asImageBitmap()
                     }
                     map[key] = SpriteSheetSpec(
                         key = key,

@@ -67,6 +67,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -497,15 +499,66 @@ private fun PlayLobbyTab(
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(strings.selectMode, style = MaterialTheme.typography.titleMedium, color = CyberCyan)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(strings.selectMode, style = MaterialTheme.typography.titleMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(GameModeId.entries) { mode ->
-                            FilterChip(
-                                selected = selectedMode == mode,
-                                onClick = { onSelectMode(mode) },
-                                label = { Text(if (language == AppLanguage.AR) mode.ar else mode.en) },
-                                modifier = Modifier.height(48.dp).testTag("mode_chip_${mode.wireKey}")
-                            )
+                            val selected = selectedMode == mode
+                            val (modeTag, badgeColor) = when (mode) {
+                                GameModeId.BATTLE_ROYALE -> "16P SURVIVAL" to CommandGold
+                                GameModeId.TEAM_DEATHMATCH -> "4v4 ARENA" to CrimsonAlert
+                                GameModeId.DUNGEON_COOP -> "10 STAGES" to SquadEmerald
+                                GameModeId.SOLO_COMBAT -> "8P RANKED" to CyberCyan
+                                GameModeId.DUO_SQUAD -> "SQUAD OPS" to CyberCyan
+                                GameModeId.PVP_ARENA -> "2v2 DUEL" to CommandGold
+                            }
+                            Column(
+                                verticalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .width(166.dp)
+                                    .height(84.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            if (selected) listOf(ElevatedPanel, Color(0xFF282012))
+                                            else listOf(TacticalSlate, ObsidianNight)
+                                        )
+                                    )
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) CommandGold else BorderSubtle,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { onSelectMode(mode) }
+                                    .padding(10.dp)
+                                    .testTag("mode_chip_${mode.wireKey}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = modeTag,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = badgeColor,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier
+                                            .background(badgeColor.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                    if (selected) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = CommandGold, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                                Text(
+                                    text = if (language == AppLanguage.AR) mode.ar else mode.en,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) CommandGold else Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                     Text(
@@ -534,14 +587,45 @@ private fun PlayLobbyTab(
                         }
                     } else {
                         Text(strings.selectMap, style = MaterialTheme.typography.titleSmall, color = CommandGold)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(GameCatalog.maps, key = { it.id }) { map ->
-                                FilterChip(
-                                    selected = selectedMapId == map.id,
-                                    onClick = { onSelectMap(map.id) },
-                                    label = { Text(map.displayName(language)) },
-                                    modifier = Modifier.height(48.dp).testTag("map_chip_${map.id}")
-                                )
+                                val mapSelected = selectedMapId == map.id
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .width(160.dp)
+                                        .height(54.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(map.skyBottom.copy(alpha = 0.5f), TacticalSlate)
+                                            )
+                                        )
+                                        .border(
+                                            width = if (mapSelected) 2.dp else 1.dp,
+                                            color = if (mapSelected) CommandGold else BorderSubtle,
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable { onSelectMap(map.id) }
+                                        .padding(horizontal = 10.dp)
+                                        .testTag("map_chip_${map.id}")
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp, 30.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(map.accentColor)
+                                    )
+                                    Text(
+                                        text = map.displayName(language),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (mapSelected) CommandGold else Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }

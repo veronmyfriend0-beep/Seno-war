@@ -270,4 +270,61 @@ class CombatSimulationTest {
         assertTrue(coopWorld.enemies.any { it.kind == EnemyKind.BOSS })
         assertTrue(coopWorld.enemies.size >= 5)
     }
+
+    @Test
+    fun jetpackFlightAscendsAndRechargesFuel() {
+        val world = createRangeWorld(CharacterId.SEDO)
+        val startY = world.playerY
+        repeat(25) {
+            world.step(0.016f, PlayerInputState(jetpackHeld = true))
+        }
+        assertTrue("Jetpack flight should lift player above surface groundY", world.playerY < startY - 25f)
+        assertTrue("Jetpack should consume jetFuel while thrusting", world.jetFuel < world.maxJetFuel)
+
+        val lowFuel = world.jetFuel
+        repeat(80) {
+            world.step(0.016f, PlayerInputState(jetpackHeld = false))
+        }
+        assertTrue("Jetpack fuel should recharge once released", world.jetFuel > lowFuel)
+    }
+
+    @Test
+    fun undergroundTunnelShaftDropsToTunnelFloorAndJetpackExits() {
+        val world = createRangeWorld(CharacterId.SEDO)
+        // Position above Shaft 1 (x = 700..860)
+        world.playerX = 780f
+        world.playerY = world.groundY - 5f
+        repeat(90) {
+            world.step(0.016f, PlayerInputState())
+        }
+        assertEquals(world.tunnelFloorY, world.playerY, 1.5f)
+        assertTrue(world.onGround)
+
+        // Fly back up through the shaft with jetpack
+        repeat(80) {
+            world.step(0.016f, PlayerInputState(jetpackHeld = true))
+        }
+        assertTrue("Jetpack should fly operative back above surface groundY via shaft", world.playerY < world.groundY)
+    }
+
+    @Test
+    fun energyDrinkAndMedkitBoostRegeneratesHealthAndDamageUpdatesTrail() {
+        val world = createRangeWorld(CharacterId.SEDO)
+        world.armor = 0
+        world.applyPlayerDamage(40)
+        assertEquals(60, world.hp)
+        assertTrue("Damage trail starts at previous HP so health bar animates drain", world.visualHpTrail > world.hp)
+
+        // Drink Energy Drink -> boostEnergy increases and regenerates HP over time
+        val initialDrinks = world.energyDrinks
+        world.step(0.016f, PlayerInputState(drinkTrigger = true))
+        assertEquals(initialDrinks - 1, world.energyDrinks)
+        assertTrue(world.boostEnergy > 30f)
+
+        val hpAfterDrink = world.hp
+        repeat(120) {
+            world.step(0.016f, PlayerInputState())
+        }
+        assertTrue("Boost energy should passively regenerate HP over time", world.hp > hpAfterDrink)
+    }
 }

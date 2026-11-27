@@ -122,7 +122,13 @@ data class SenoLocalizedStrings(
     val critLabel: String,
     val retryLabel: String,
     val dmgShort: String,
-    val magShort: String
+    val magShort: String,
+    val flyLabel: String,
+    val boostLabel: String,
+    val drinkLabel: String,
+    val jetFuelLabel: String,
+    val loadingAssets: String,
+    val undergroundLabel: String
 )
 
 object SenoStrings {
@@ -243,7 +249,13 @@ object SenoStrings {
         critLabel = "CRIT",
         retryLabel = "Retry",
         dmgShort = "DMG",
-        magShort = "MAG"
+        magShort = "MAG",
+        flyLabel = "JET / FLY",
+        boostLabel = "BOOST",
+        drinkLabel = "DRINK",
+        jetFuelLabel = "JET FUEL",
+        loadingAssets = "DEPLOYING COMBAT ASSETS...",
+        undergroundLabel = "TUNNELS"
     )
 
     val arabic = SenoLocalizedStrings(
@@ -363,7 +375,13 @@ object SenoStrings {
         critLabel = "حرج",
         retryLabel = "إعادة المحاولة",
         dmgShort = "ضرر",
-        magShort = "مخزن"
+        magShort = "مخزن",
+        flyLabel = "طيران",
+        boostLabel = "طاقة",
+        drinkLabel = "مشروب",
+        jetFuelLabel = "وقود النفاث",
+        loadingAssets = "جاري تجهيز ساحة القتال...",
+        undergroundLabel = "الأنفاق"
     )
 
     fun forLang(lang: AppLanguage): SenoLocalizedStrings =

@@ -30,11 +30,12 @@ data class PlatformRect(
     val h: Float,
     val isSecretWall: Boolean = false,
     val isCover: Boolean = false,
+    val isGroundSlab: Boolean = false,
     var hp: Int = 9999,
     var destroyed: Boolean = false
 )
 
-enum class LootType { COIN, HEART, ARMOR, AMMO, WEAPON }
+enum class LootType { COIN, HEART, ARMOR, AMMO, WEAPON, ENERGY_DRINK }
 
 data class DestructibleProp(
     val id: Int,
@@ -147,6 +148,8 @@ data class EnemyEntity(
 data class PlayerInputState(
     val moveX: Float = 0f,
     val jumpPressed: Boolean = false,
+    val jetpackHeld: Boolean = false,
+    val flyUpHeld: Boolean = false,
     val crouchToggled: Boolean = false,
     val crawlToggled: Boolean = false,
     val sprintHeld: Boolean = false,
@@ -157,6 +160,7 @@ data class PlayerInputState(
     val meleeTrigger: Boolean = false,
     val grenadeTrigger: Boolean = false,
     val healTrigger: Boolean = false,
+    val drinkTrigger: Boolean = false,
     val switchWeaponTrigger: Boolean = false,
     val selectWeaponSlot: Int? = null,
     val resetRangeTrigger: Boolean = false
@@ -189,8 +193,11 @@ class CombatWorld(
     var bloodVfxIntensity: Float
 ) {
     val worldWidth = 3400f
-    val worldHeight = 920f
+    val worldHeight = 1140f
+    val skyCeilingY = 80f
     val groundY = 760f
+    val tunnelCeilingY = 800f
+    val tunnelFloorY = 1020f
 
     // Player physics & combat state
     var playerX = 320f
@@ -198,6 +205,9 @@ class CombatWorld(
     var playerVx = 0f
     var playerVy = 0f
     var onGround = true
+    var isFlying = false
+    var jetFuel = 100f
+    val maxJetFuel = 100f
     var facingRight = true
     var aimAngle = 0f
     var animState = PlayerAnimState.IDLE
@@ -205,9 +215,14 @@ class CombatWorld(
 
     var hp = 100
     val maxHp = 100
+    var visualHpTrail = 100f
+    var boostEnergy = 0f
+    val maxBoostEnergy = 100f
+    private var healthRegenAccum = 0f
     var armor = 50
     val maxArmor = 100
     var medkits = 3
+    var energyDrinks = 2
     var grenades = 3
     var dodgeCooldown = 0f
     var dodgeTimer = 0f
@@ -306,8 +321,18 @@ class CombatWorld(
         spawnInitialEntities()
     }
 
+    private fun hasSurfaceSlabAt(x: Float): Boolean =
+        platforms.any { it.isGroundSlab && !it.destroyed && x in (it.x - 10f)..(it.x + it.w + 10f) }
+
     private fun buildMapGeometry() {
-        // Multi-tier tactical platforms
+        // Surface slabs separating surface arena from Mini-Militia style underground tunnel network
+        // 3 vertical shafts at 700..860, 1800..1960, 2480..2640 (all multiplayer spawns stay on slabs!)
+        platforms += PlatformRect(0f, groundY, 700f, 40f, isGroundSlab = true)
+        platforms += PlatformRect(860f, groundY, 940f, 40f, isGroundSlab = true)
+        platforms += PlatformRect(1960f, groundY, 520f, 40f, isGroundSlab = true)
+        platforms += PlatformRect(2640f, groundY, 760f, 40f, isGroundSlab = true)
+
+        // Multi-tier tactical aerial platforms
         platforms += PlatformRect(520f, 610f, 260f, 24f)
         platforms += PlatformRect(900f, 500f, 300f, 24f)
         platforms += PlatformRect(1340f, 600f, 260f, 24f)
@@ -316,9 +341,12 @@ class CombatWorld(
         platforms += PlatformRect(2520f, 470f, 300f, 24f)
         platforms += PlatformRect(2920f, 600f, 280f, 24f)
 
-        // Ground tactical concrete cover barricades (block horizontal shots; crouch behind them!)
-        listOf(460f, 840f, 1260f, 1660f, 2060f, 2460f, 2860f).forEach { cx ->
-            platforms += PlatformRect(cx, groundY - 54f, 36f, 54f, isCover = true, hp = 320)
+        // Ground & tunnel tactical cover barricades (sized for 1.5x scaled fighters)
+        listOf(460f, 940f, 1260f, 1660f, 2060f, 2340f, 2860f).forEach { cx ->
+            platforms += PlatformRect(cx, groundY - 66f, 44f, 66f, isCover = true, hp = 320)
+        }
+        listOf(1060f, 1480f, 2080f).forEach { tx ->
+            platforms += PlatformRect(tx, tunnelFloorY - 64f, 42f, 64f, isCover = true, hp = 320)
         }
 
         if (mode == GameModeId.DUNGEON_COOP) {
@@ -326,14 +354,14 @@ class CombatWorld(
             platforms += PlatformRect(2480f, 340f, 32f, 130f, isSecretWall = true, hp = 80)
         }
 
-        // Deterministic supply crates & explosive barrels (every crate clearly signals its contents)
+        // Deterministic surface crates & barrels (all safely positioned on slabs)
         val propSpecs = listOf(
-            640f to (false to LootType.AMMO),
+            620f to (false to LootType.AMMO),
             1020f to (true to LootType.COIN),
             1450f to (false to LootType.HEART),
-            1840f to (true to LootType.COIN),
+            1720f to (true to LootType.COIN),
             2240f to (false to LootType.ARMOR),
-            2650f to (true to LootType.COIN),
+            2680f to (true to LootType.COIN),
             3040f to (false to LootType.AMMO)
         )
         propSpecs.forEach { (px, spec) ->
@@ -350,10 +378,30 @@ class CombatWorld(
                 dropType = drop
             )
         }
+
+        // Underground tunnel supply crates
+        val tunnelCrates = listOf(
+            1220f to LootType.ENERGY_DRINK,
+            2160f to LootType.HEART,
+            2920f to LootType.ENERGY_DRINK
+        )
+        tunnelCrates.forEach { (px, drop) ->
+            props += DestructibleProp(
+                id = nextId++,
+                x = px,
+                y = tunnelFloorY - 56f,
+                w = 48f,
+                h = 56f,
+                hp = 60,
+                maxHp = 60,
+                isExplosiveBarrel = false,
+                dropType = drop
+            )
+        }
     }
 
     private fun spawnInitialEntities() {
-        // Deterministic placed pickups on platforms
+        // Deterministic placed pickups on platforms & underground tunnels
         val coinSpots = listOf(
             420f to 700f,
             620f to 550f,
@@ -361,13 +409,19 @@ class CombatWorld(
             1460f to 540f,
             1820f to 400f,
             2260f to 520f,
-            2640f to 410f
+            2640f to 410f,
+            540f to (tunnelFloorY - 36f),
+            2320f to (tunnelFloorY - 36f)
         )
         coinSpots.forEachIndexed { idx, (lx, ly) ->
             loots += LootPickup(nextId++, lx, ly, LootType.COIN, amount = 15, bobPhase = idx * 0.8f)
         }
         loots += LootPickup(nextId++, 980f, 440f, LootType.HEART, amount = 35, bobPhase = 0.5f)
         loots += LootPickup(nextId++, 1790f, 400f, LootType.ARMOR, amount = 40, bobPhase = 1.2f)
+        loots += LootPickup(nextId++, 560f, 550f, LootType.ENERGY_DRINK, amount = 40, bobPhase = 0.9f)
+        loots += LootPickup(nextId++, 2160f, 520f, LootType.ENERGY_DRINK, amount = 40, bobPhase = 1.5f)
+        loots += LootPickup(nextId++, 1360f, tunnelFloorY - 36f, LootType.ARMOR, amount = 45, bobPhase = 2.0f)
+        loots += LootPickup(nextId++, 2820f, tunnelFloorY - 36f, LootType.HEART, amount = 45, bobPhase = 2.6f)
         loots += LootPickup(nextId++, 2560f, 410f, LootType.WEAPON, weaponId = "titan_lmg", bobPhase = 1.8f)
         loots += LootPickup(nextId++, 1390f, 540f, LootType.WEAPON, weaponId = "frag_launcher", bobPhase = 2.4f)
 
@@ -396,12 +450,18 @@ class CombatWorld(
                 val ex = (760f + i * (2150f / max(1, count))).coerceIn(680f, worldWidth - 400f)
                 val kind = if (i % 3 == 2) EnemyKind.DRONE else EnemyKind.SENTINEL
                 val maxHp = 65 + stage.stageNumber * 14
+                val isTunnelUnit = kind == EnemyKind.SENTINEL && (i % 4 == 1) && ex > 920f
+                val ey = when {
+                    kind == EnemyKind.DRONE -> 460f + (i % 2) * 50f
+                    isTunnelUnit -> tunnelFloorY
+                    else -> groundY
+                }
                 enemies += EnemyEntity(
                     id = nextId++,
                     kind = kind,
-                    name = if (kind == EnemyKind.DRONE) "Sentry Drone" else "Dune Sentinel",
+                    name = if (kind == EnemyKind.DRONE) "Sentry Drone" else if (isTunnelUnit) "Tunnel Guard" else "Dune Sentinel",
                     x = ex,
-                    y = if (kind == EnemyKind.DRONE) 460f + (i % 2) * 50f else groundY,
+                    y = ey,
                     homeX = ex,
                     hp = maxHp,
                     maxHp = maxHp,
@@ -409,13 +469,14 @@ class CombatWorld(
                 )
             }
             for (t in 0 until stage.turretCount) {
-                val tx = (1050f + t * 420f).coerceIn(720f, worldWidth - 340f)
+                val tx = (1050f + t * 420f).coerceIn(920f, worldWidth - 340f)
+                val inTunnel = t % 2 == 1
                 enemies += EnemyEntity(
                     id = nextId++,
                     kind = EnemyKind.TURRET,
-                    name = "Auto Turret",
+                    name = if (inTunnel) "Tunnel Turret" else "Auto Turret",
                     x = tx,
-                    y = groundY,
+                    y = if (inTunnel) tunnelFloorY else groundY,
                     homeX = tx,
                     hp = 90 + stage.stageNumber * 12,
                     maxHp = 90 + stage.stageNumber * 12,
@@ -434,7 +495,7 @@ class CombatWorld(
                 fireCooldown = 1.35f
             )
         } else {
-            // Deterministic Sector Squads placed across the map at start (no sudden mid-match pop-ins)
+            // Deterministic Sector Squads placed across surface & underground tunnel network
             spawnTacticalSectors()
         }
     }
@@ -456,19 +517,22 @@ class CombatWorld(
     }
 
     private fun spawnTacticalSectors() {
+        data class SectorSpawn(val x: Float, val y: Float, val kind: EnemyKind, val label: String)
         val sectorRoster = listOf(
-            Triple(880f, EnemyKind.SENTINEL, "Sector 1 Scout"),
-            Triple(1160f, EnemyKind.DRONE, "Sector 1 Recon UAV"),
-            Triple(1420f, EnemyKind.SENTINEL, "Sector 2 Rifleman"),
-            Triple(1740f, EnemyKind.TURRET, "Sector 2 Sentry"),
-            Triple(1980f, EnemyKind.SENTINEL, "Sector 2 Vanguard"),
-            Triple(2220f, EnemyKind.DRONE, "Sector 3 Interceptor"),
-            Triple(2520f, EnemyKind.SENTINEL, "Sector 3 Heavy"),
-            Triple(2780f, EnemyKind.TURRET, "Sector 3 Defense"),
-            Triple(3080f, EnemyKind.BOSS, "Arena Commander")
+            SectorSpawn(920f, groundY, EnemyKind.SENTINEL, "Sector 1 Scout"),
+            SectorSpawn(1160f, 450f, EnemyKind.DRONE, "Sector 1 Recon UAV"),
+            SectorSpawn(1320f, tunnelFloorY, EnemyKind.SENTINEL, "Tunnel Patrol Alpha"),
+            SectorSpawn(1420f, groundY, EnemyKind.SENTINEL, "Sector 2 Rifleman"),
+            SectorSpawn(1700f, groundY, EnemyKind.TURRET, "Sector 2 Sentry"),
+            SectorSpawn(2020f, groundY, EnemyKind.SENTINEL, "Sector 2 Vanguard"),
+            SectorSpawn(2200f, tunnelFloorY, EnemyKind.TURRET, "Tunnel Defense Node"),
+            SectorSpawn(2240f, 450f, EnemyKind.DRONE, "Sector 3 Interceptor"),
+            SectorSpawn(2680f, groundY, EnemyKind.SENTINEL, "Sector 3 Heavy"),
+            SectorSpawn(2840f, tunnelFloorY, EnemyKind.SENTINEL, "Tunnel Warden"),
+            SectorSpawn(3080f, groundY, EnemyKind.BOSS, "Arena Commander")
         )
-        sectorRoster.forEachIndexed { idx, (sx, kind, label) ->
-            val hpVal = when (kind) {
+        sectorRoster.forEachIndexed { idx, spec ->
+            val hpVal = when (spec.kind) {
                 EnemyKind.BOSS -> 420
                 EnemyKind.TURRET -> 120
                 EnemyKind.DRONE -> 85
@@ -476,11 +540,11 @@ class CombatWorld(
             }
             enemies += EnemyEntity(
                 id = nextId++,
-                kind = kind,
-                name = label,
-                x = sx,
-                y = if (kind == EnemyKind.DRONE) 450f else groundY,
-                homeX = sx,
+                kind = spec.kind,
+                name = spec.label,
+                x = spec.x,
+                y = spec.y,
+                homeX = spec.x,
                 hp = hpVal,
                 maxHp = hpVal,
                 fireCooldown = 1.2f + (idx % 3) * 0.25f
@@ -567,6 +631,12 @@ class CombatWorld(
         hitMarkerTimer = (hitMarkerTimer - dt).coerceAtLeast(0f)
         muzzleFlashTimer = (muzzleFlashTimer - dt).coerceAtLeast(0f)
 
+        if (visualHpTrail > hp) {
+            visualHpTrail = max(hp.toFloat(), visualHpTrail - 42f * dt)
+        } else {
+            visualHpTrail = hp.toFloat()
+        }
+
         // Smooth remote player positions to eliminate snapshot stutter
         val interpFactor = (dt * 12f).coerceIn(0f, 1f)
         for (rp in smoothedRemotePlayers.values) {
@@ -591,6 +661,9 @@ class CombatWorld(
             checkOnlineMatchVictory()
             if (respawnTimer <= 0f && !matchFinished) {
                 hp = maxHp
+                visualHpTrail = maxHp.toFloat()
+                boostEnergy = 0f
+                jetFuel = maxJetFuel
                 armor = 50
                 invulnTimer = 2.0f
                 playerX = if (localTeam == "BRAVO") 3050f else 280f
@@ -599,7 +672,7 @@ class CombatWorld(
                 playerVy = 0f
                 facingRight = localTeam != "BRAVO"
                 animState = PlayerAnimState.IDLE
-                floatingTexts += FloatingText(playerX, playerY - 120f, "RESPAWNED", Color(0xFF2ED573))
+                floatingTexts += FloatingText(playerX, playerY - 155f, "RESPAWNED", Color(0xFF2ED573))
             }
             return
         }
@@ -614,7 +687,7 @@ class CombatWorld(
             spawnRangeTargets()
             shotsFired = 0
             shotsHit = 0
-            floatingTexts += FloatingText(playerX, playerY - 125f, "TARGETS RESET", Color(0xFF00D2D3))
+            floatingTexts += FloatingText(playerX, playerY - 155f, "TARGETS RESET", Color(0xFF00D2D3))
         }
 
         // Explicit Weapon Slot or Cycle Switch
@@ -643,13 +716,37 @@ class CombatWorld(
             startReload()
         }
 
-        // Explicit Healing
-        if (input.healTrigger && medkits > 0 && hp < maxHp) {
+        // PUBG-style Medkit Healing (+45 HP & +25 Boost)
+        if (input.healTrigger && medkits > 0 && (hp < maxHp || boostEnergy < maxBoostEnergy)) {
             medkits--
-            hp = (hp + 40).coerceAtMost(maxHp)
-            spawnBurstParticles(playerX, playerY - 60f, Color(0xFF2ED573), 10, speed = 140f)
-            floatingTexts += FloatingText(playerX, playerY - 120f, "+40 HP", Color(0xFF2ED573))
+            hp = (hp + 45).coerceAtMost(maxHp)
+            boostEnergy = (boostEnergy + 25f).coerceAtMost(maxBoostEnergy)
+            spawnBurstParticles(playerX, playerY - 85f, Color(0xFF2ED573), 12, speed = 150f)
+            floatingTexts += FloatingText(playerX, playerY - 155f, "+45 HP", Color(0xFF2ED573))
             audio.playPickupCoin()
+        }
+
+        // PUBG-style Energy Drink (+40 Boost)
+        if (input.drinkTrigger && energyDrinks > 0 && boostEnergy < maxBoostEnergy) {
+            energyDrinks--
+            boostEnergy = (boostEnergy + 40f).coerceAtMost(maxBoostEnergy)
+            spawnBurstParticles(playerX, playerY - 85f, Color(0xFF00D2D3), 12, speed = 150f)
+            floatingTexts += FloatingText(playerX, playerY - 155f, "+40 BOOST", Color(0xFF00D2D3))
+            audio.playPickupCoin()
+        }
+
+        // Continuous Boost passive HP regeneration
+        if (boostEnergy > 0f) {
+            boostEnergy = (boostEnergy - 2.6f * dt).coerceAtLeast(0f)
+            if (hp < maxHp) {
+                val regenPerSec = if (boostEnergy >= 60f) 6.5f else 3.5f
+                healthRegenAccum += regenPerSec * dt
+                if (healthRegenAccum >= 1f) {
+                    val gain = healthRegenAccum.toInt()
+                    healthRegenAccum -= gain
+                    hp = (hp + gain).coerceAtMost(maxHp)
+                }
+            }
         }
 
         // Explicit Dodge Roll
@@ -662,21 +759,22 @@ class CombatWorld(
             spawnBurstParticles(playerX, playerY, Color(0xFFD6A868), 6, speed = 110f)
         }
 
-        // Movement physics & stance speed
+        // Movement physics & stance speed (with 8% PUBG Boost sprint bonus when >=60 boost)
         val isCrawling = input.crawlToggled
         val isCrouching = input.crouchToggled && !isCrawling
+        val boostSpeedMult = if (boostEnergy >= 60f) 1.08f else 1f
         val baseSpeed = when {
             isCrawling -> 145f
             isCrouching -> 215f
             input.sprintHeld -> 465f
             else -> 345f
-        }
+        } * boostSpeedMult
         if (dodgeTimer <= 0f) {
             playerVx = input.moveX * baseSpeed
         }
 
         aimAngle = input.aimAngle
-        // Accurate facing direction: firing or aiming overrides idle facing, movement sets running facing
+        // Accurate facing direction: firing overrides facing, otherwise joystick direction, else aim
         if (input.firing) {
             facingRight = cos(aimAngle) >= 0f
         } else if (abs(input.moveX) > 0.12f) {
@@ -692,28 +790,85 @@ class CombatWorld(
             spawnBurstParticles(playerX, playerY, Color(0xFFC8A878), 5, speed = 85f)
         }
 
-        // Gravity & Platform Collision
+        // Mini-Militia Jetpack Flight
+        val wantFly = (input.jetpackHeld || (!onGround && input.flyUpHeld)) && !isCrawling
+        isFlying = wantFly && jetFuel > 1f
+        if (isFlying) {
+            onGround = false
+            playerVy = (playerVy - 2550f * dt).coerceAtLeast(-500f)
+            jetFuel = (jetFuel - 26f * dt).coerceAtLeast(0f)
+            if ((animTimer * 30f).toInt() % 2 == 0) {
+                particles += Particle(
+                    x = playerX + (if (facingRight) -20f else 20f),
+                    y = playerY - 72f,
+                    vx = if (facingRight) -65f else 65f,
+                    vy = 210f,
+                    size = 5.5f,
+                    color = Color(0xFF38BDF8),
+                    life = 0.22f,
+                    maxLife = 0.22f,
+                    gravity = 120f
+                )
+            }
+        } else {
+            val rechargeRate = if (onGround) 28f else 10f
+            jetFuel = (jetFuel + rechargeRate * dt).coerceAtMost(maxJetFuel)
+        }
+
+        // Gravity & Platform / Slab / Underground Tunnel Collision
         val prevY = playerY
+        val standingTopOffset = when {
+            isCrawling -> 60f
+            isCrouching -> 96f
+            else -> 146f
+        }
         playerVy = (playerVy + 1680f * dt).coerceAtMost(1150f)
         playerX = (playerX + playerVx * dt).coerceIn(50f, worldWidth - 50f)
         playerY += playerVy * dt
 
-        // Secret wall & solid cover lateral collision
-        platforms.filter { (it.isSecretWall || it.isCover) && !it.destroyed }.forEach { wall ->
-            if (playerX in (wall.x - 20f)..(wall.x + wall.w + 20f) && playerY > wall.y + 8f) {
-                playerX = if (playerX < wall.x + wall.w / 2f) wall.x - 20f else wall.x + wall.w + 20f
+        // Sky ceiling clamp
+        if (playerY - standingTopOffset < skyCeilingY) {
+            playerY = skyCeilingY + standingTopOffset
+            if (playerVy < 0f) playerVy = 0f
+        }
+
+        // Secret wall, solid cover & ground-slab shaft edge lateral collision
+        platforms.filter { (it.isSecretWall || it.isCover || it.isGroundSlab) && !it.destroyed }.forEach { wall ->
+            val halfSpan = if (wall.isGroundSlab) 18f else 26f
+            val hitsVertically = if (wall.isGroundSlab) {
+                playerY > wall.y + 10f && (playerY - standingTopOffset) < wall.y + wall.h - 4f
+            } else {
+                playerY > wall.y + 8f && (playerY - standingTopOffset) < wall.y + wall.h
+            }
+            if (hitsVertically && playerX in (wall.x - halfSpan)..(wall.x + wall.w + halfSpan)) {
+                playerX = if (playerX < wall.x + wall.w / 2f) wall.x - halfSpan else wall.x + wall.w + halfSpan
             }
         }
 
         onGround = false
-        if (playerY >= groundY) {
-            playerY = groundY
+        // 1. Tunnel solid bedrock floor
+        if (playerY >= tunnelFloorY) {
+            playerY = tunnelFloorY
             playerVy = 0f
             onGround = true
-        } else if (playerVy >= 0f) {
+        } else if (playerVy < 0f) {
+            // Flying up inside tunnel bumps ceiling of ground slabs
+            for (plat in platforms) {
+                if (!plat.isGroundSlab || plat.destroyed) continue
+                if (playerX in (plat.x - 10f)..(plat.x + plat.w + 10f) &&
+                    prevY - standingTopOffset >= plat.y + plat.h - 16f &&
+                    playerY - standingTopOffset < plat.y + plat.h
+                ) {
+                    playerY = plat.y + plat.h + standingTopOffset
+                    playerVy = 0f
+                    break
+                }
+            }
+        } else {
+            // Landing on surface slabs or aerial platforms
             for (plat in platforms) {
                 if (plat.isSecretWall || plat.destroyed) continue
-                if (playerX in (plat.x - 10f)..(plat.x + plat.w + 10f) && prevY <= plat.y + 10f && playerY >= plat.y) {
+                if (playerX in (plat.x - 10f)..(plat.x + plat.w + 10f) && prevY <= plat.y + 12f && playerY >= plat.y) {
                     playerY = plat.y
                     playerVy = 0f
                     onGround = true
@@ -726,7 +881,7 @@ class CombatWorld(
         animState = when {
             dodgeTimer > 0f -> PlayerAnimState.DODGE_ROLL
             meleeTimer > 0f -> PlayerAnimState.MELEE
-            !onGround && playerVy < 0f -> PlayerAnimState.JUMP
+            !onGround && (isFlying || playerVy < 0f) -> PlayerAnimState.JUMP
             !onGround && playerVy >= 0f -> PlayerAnimState.FALL
             isCrawling -> PlayerAnimState.CRAWL
             isCrouching -> PlayerAnimState.CROUCH
@@ -793,9 +948,9 @@ class CombatWorld(
     }
 
     fun shoulderAnchorY(): Float = playerY - when (animState) {
-        PlayerAnimState.CRAWL -> 26f
-        PlayerAnimState.CROUCH -> 46f
-        else -> 66f
+        PlayerAnimState.CRAWL -> 39f
+        PlayerAnimState.CROUCH -> 69f
+        else -> 99f
     }
 
     fun currentSpreadRadians(): Float {
@@ -828,7 +983,7 @@ class CombatWorld(
         audio.playWeaponFire(w.category)
 
         val shoulderY = shoulderAnchorY()
-        val barrelLen = 46f
+        val barrelLen = 64f
         val muzzleX = playerX + cos(aimAngle) * barrelLen
         val muzzleY = shoulderY + sin(aimAngle) * barrelLen
         muzzleFlashTimer = 0.065f
@@ -902,30 +1057,30 @@ class CombatWorld(
         meleeTimer = 0.25f
         fireCooldown = 0.34f
         audio.playWeaponFire(WeaponCategory.MELEE)
-        val reachX = playerX + (if (facingRight) 65f else -65f)
-        val reachY = playerY - 60f
+        val reachX = playerX + (if (facingRight) 82f else -82f)
+        val reachY = playerY - 82f
         spawnBurstParticles(reachX, reachY, Color(0xFF2ED573), 8, speed = 180f)
 
         enemies.filter { it.alive }.forEach { enemy ->
-            if (hypot(enemy.x - reachX, (enemy.y - 50f) - reachY) <= 85f) {
+            if (hypot(enemy.x - reachX, (enemy.y - 50f) - reachY) <= 98f) {
                 damageEnemy(enemy, 52, isCrit = false)
             }
         }
         if (isOnlineRoom) {
             for (rp in smoothedRemotePlayers.values) {
                 if (rp.playerUid == localUid || !rp.alive || isTeammateTeam(rp.team)) continue
-                if (hypot(rp.x - reachX, (rp.y - 50f) - reachY) <= 85f) {
+                if (hypot(rp.x - reachX, (rp.y - 75f) - reachY) <= 98f) {
                     damageDealt += 52
                     hitMarkerTimer = 0.22f
                     hitMarkerCrit = false
                     audio.playHitMarker(false)
-                    floatingTexts += FloatingText(rp.x, rp.y - 110f, "-52", Color(0xFFFF4757))
+                    floatingTexts += FloatingText(rp.x, rp.y - 165f, "-52", Color(0xFFFF4757))
                     onHitNetworkPlayer?.invoke(rp.playerUid, 52, activeWeapon.id)
                 }
             }
         }
         props.filter { !it.destroyed }.forEach { prop ->
-            if (hypot((prop.x + prop.w / 2f) - reachX, (prop.y + prop.h / 2f) - reachY) <= 80f) {
+            if (hypot((prop.x + prop.w / 2f) - reachX, (prop.y + prop.h / 2f) - reachY) <= 92f) {
                 damageProp(prop, 45)
             }
         }
@@ -971,12 +1126,17 @@ class CombatWorld(
             p.prevY = p.y
 
             if (p.isGrenade) {
+                val prevGy = p.y
                 p.vy += 1100f * dt
                 p.fuseSec -= dt
                 p.x += p.vx * dt
                 p.y += p.vy * dt
-                if (p.y >= groundY) {
+                if (p.vy > 0f && prevGy <= groundY + 6f && p.y >= groundY && hasSurfaceSlabAt(p.x)) {
                     p.y = groundY
+                    p.vy = -p.vy * 0.45f
+                    p.vx *= 0.72f
+                } else if (p.y >= tunnelFloorY) {
+                    p.y = tunnelFloorY
                     p.vy = -p.vy * 0.45f
                     p.vx *= 0.72f
                 }
@@ -991,8 +1151,8 @@ class CombatWorld(
             p.x += p.vx * dt
             p.y += p.vy * dt
 
-            if (p.lifeSec <= 0f || p.x < 0f || p.x > worldWidth || p.y > groundY + 4f) {
-                val impactY = min(p.y, groundY)
+            if (p.lifeSec <= 0f || p.x < 0f || p.x > worldWidth || p.y > tunnelFloorY + 4f) {
+                val impactY = min(p.y, tunnelFloorY)
                 spawnBurstParticles(p.x, impactY, Color(0xFFD6A868), 4, speed = 110f)
                 if (p.isExplosive) {
                     triggerExplosion(p.x, impactY, p.blastRadius, p.damage, p.fromPlayer)
@@ -1002,20 +1162,22 @@ class CombatWorld(
                 continue
             }
 
-            // Swept collision against Secret Walls & Concrete Cover Barricades
+            // Swept collision against Secret Walls, Concrete Cover Barricades & Ground Slabs
             var hitBarrier = false
             for (wall in platforms) {
-                if ((!wall.isSecretWall && !wall.isCover) || wall.destroyed) continue
+                if ((!wall.isSecretWall && !wall.isCover && !wall.isGroundSlab) || wall.destroyed) continue
                 if (segmentIntersectsRect(p.prevX, p.prevY, p.x, p.y, wall.x, wall.y, wall.x + wall.w, wall.y + wall.h)) {
-                    wall.hp -= p.damage
-                    spawnBurstParticles(p.x, p.y, Color(0xFFD6A868), 6, speed = 150f)
-                    if (wall.hp <= 0) {
-                        wall.destroyed = true
-                        if (wall.isSecretWall) {
-                            hiddenRoomsFound++
-                            floatingTexts += FloatingText(wall.x, wall.y - 30f, "SECRET ROOM!", Color(0xFFF5A623))
+                    if (!wall.isGroundSlab) {
+                        wall.hp -= p.damage
+                        if (wall.hp <= 0) {
+                            wall.destroyed = true
+                            if (wall.isSecretWall) {
+                                hiddenRoomsFound++
+                                floatingTexts += FloatingText(wall.x, wall.y - 30f, "SECRET ROOM!", Color(0xFFF5A623))
+                            }
                         }
                     }
+                    spawnBurstParticles(p.x, p.y, Color(0xFFD6A868), 6, speed = 150f)
                     if (p.isExplosive) triggerExplosion(p.x, p.y, p.blastRadius, p.damage, p.fromPlayer)
                     hitBarrier = true
                     break
@@ -1048,8 +1210,8 @@ class CombatWorld(
                 var hitSomething = false
                 for (enemy in enemies) {
                     if (!enemy.alive) continue
-                    val eHeight = if (enemy.kind == EnemyKind.BOSS) 145f else 98f
-                    val eHalfW = if (enemy.kind == EnemyKind.BOSS) 52f else 32f
+                    val eHeight = if (enemy.kind == EnemyKind.BOSS) 160f else 128f
+                    val eHalfW = if (enemy.kind == EnemyKind.BOSS) 56f else 36f
                     if (segmentIntersectsRect(p.prevX, p.prevY, p.x, p.y, enemy.x - eHalfW, enemy.y - eHeight, enemy.x + eHalfW, enemy.y)) {
                         shotsHit += 1
                         val hitY = (p.prevY + p.y) * 0.5f
@@ -1069,16 +1231,16 @@ class CombatWorld(
                         if (remote.playerUid == localUid || !remote.alive || isTeammateTeam(remote.team)) continue
                         val rx = remote.x
                         val ry = remote.y
-                        if (segmentIntersectsRect(p.prevX, p.prevY, p.x, p.y, rx - 30f, ry - 100f, rx + 30f, ry)) {
+                        if (segmentIntersectsRect(p.prevX, p.prevY, p.x, p.y, rx - 40f, ry - 146f, rx + 40f, ry)) {
                             shotsHit += 1
                             val hitY = (p.prevY + p.y) * 0.5f
-                            val isCrit = hitY < ry - 70f
+                            val isCrit = hitY < ry - 102f
                             val finalDmg = if (isCrit) (p.damage * p.critMultiplier).toInt() else p.damage
                             damageDealt += finalDmg
                             hitMarkerTimer = 0.22f
                             hitMarkerCrit = isCrit
                             audio.playHitMarker(isCrit)
-                            floatingTexts += FloatingText(rx, ry - 110f, if (isCrit) "CRIT -$finalDmg" else "-$finalDmg", Color(0xFFFF4757))
+                            floatingTexts += FloatingText(rx, ry - 160f, if (isCrit) "CRIT -$finalDmg" else "-$finalDmg", Color(0xFFFF4757))
                             onHitNetworkPlayer?.invoke(remote.playerUid, finalDmg, activeWeapon.id)
                             hitSomething = true
                             break
@@ -1091,11 +1253,11 @@ class CombatWorld(
                 }
             } else if (!p.isVisualOnly) {
                 val pHeight = when (animState) {
-                    PlayerAnimState.CRAWL -> 42f
-                    PlayerAnimState.CROUCH -> 64f
-                    else -> 98f
+                    PlayerAnimState.CRAWL -> 60f
+                    PlayerAnimState.CROUCH -> 96f
+                    else -> 146f
                 }
-                if (segmentIntersectsRect(p.prevX, p.prevY, p.x, p.y, playerX - 24f, playerY - pHeight, playerX + 24f, playerY)) {
+                if (segmentIntersectsRect(p.prevX, p.prevY, p.x, p.y, playerX - 34f, playerY - pHeight, playerX + 34f, playerY)) {
                     applyPlayerDamage(p.damage)
                     p.alive = false
                     iter.remove()
@@ -1224,10 +1386,11 @@ class CombatWorld(
         armor -= absorbed
         val hpLoss = (rawDmg - absorbed).coerceAtLeast(1)
         hp = (hp - hpLoss).coerceAtLeast(0)
-        hitFlashTimer = 0.16f
+        hitFlashTimer = 0.18f
         screenShake = max(screenShake, 8f)
+        floatingTexts += FloatingText(playerX, playerY - 155f, "-$hpLoss HP", Color(0xFFFF4757))
         if (bloodVfxIntensity > 0.05f) {
-            spawnBurstParticles(playerX, playerY - 60f, Color(0xFFFF4757), (6 * bloodVfxIntensity).toInt().coerceAtLeast(2), speed = 160f)
+            spawnBurstParticles(playerX, playerY - 82f, Color(0xFFFF4757), (6 * bloodVfxIntensity).toInt().coerceAtLeast(2), speed = 160f)
         }
 
         if (hp <= 0) {
@@ -1278,18 +1441,24 @@ class CombatWorld(
 
             val targetY = shoulderAnchorY()
             val dx = playerX - enemy.x
-            val dy = targetY - (enemy.y - 58f)
+            val dy = targetY - (enemy.y - 78f)
             val dist = hypot(dx, dy)
             enemy.facingRight = dx >= 0f
             enemy.aimAngle = atan2(dy, dx)
 
             when (enemy.kind) {
                 EnemyKind.SENTINEL -> {
-                    val engaging = dist < 760f
+                    val sameLevel = abs(playerY - enemy.y) < 220f
+                    val engaging = dist < 760f && sameLevel
                     if (engaging && dist > 230f) {
                         val nextX = (enemy.x + (if (dx > 0) 110f else -110f) * dt).coerceIn(80f, worldWidth - 80f)
-                        val blocked = platforms.any { (it.isCover || it.isSecretWall) && !it.destroyed && nextX in (it.x - 18f)..(it.x + it.w + 18f) }
-                        if (!blocked) {
+                        val blocked = platforms.any {
+                            (it.isCover || it.isSecretWall) && !it.destroyed &&
+                                abs(it.y + it.h - enemy.y) < 30f &&
+                                nextX in (it.x - 18f)..(it.x + it.w + 18f)
+                        }
+                        val edgeStop = enemy.y <= groundY + 12f && !hasSurfaceSlabAt(nextX)
+                        if (!blocked && !edgeStop) {
                             enemy.vx = if (dx > 0) 110f else -110f
                             enemy.x = nextX
                         } else {
@@ -1307,8 +1476,13 @@ class CombatWorld(
                 }
                 EnemyKind.BOSS -> {
                     if (dist in 250f..980f) {
-                        enemy.vx = if (dx > 0) 145f else -145f
-                        enemy.x = (enemy.x + enemy.vx * dt).coerceIn(120f, worldWidth - 120f)
+                        val nextX = (enemy.x + (if (dx > 0) 145f else -145f) * dt).coerceIn(120f, worldWidth - 120f)
+                        if (hasSurfaceSlabAt(nextX)) {
+                            enemy.vx = if (dx > 0) 145f else -145f
+                            enemy.x = nextX
+                        } else {
+                            enemy.vx = 0f
+                        }
                     } else {
                         enemy.vx = 0f
                     }
@@ -1317,7 +1491,11 @@ class CombatWorld(
             }
 
             enemy.fireCooldown -= dt
-            if (enemy.fireCooldown <= 0f && dist < 740f) {
+            val hasLineOfElevation = abs(playerY - enemy.y) < 235f ||
+                enemy.kind == EnemyKind.DRONE ||
+                !hasSurfaceSlabAt(playerX) ||
+                !hasSurfaceSlabAt(enemy.x)
+            if (enemy.fireCooldown <= 0f && dist < 740f && hasLineOfElevation) {
                 val baseCd = when (enemy.kind) {
                     EnemyKind.BOSS -> 0.95f
                     EnemyKind.TURRET -> 1.35f
@@ -1330,7 +1508,7 @@ class CombatWorld(
                     val spread = if (shots == 3) (s - 1) * 0.16f else 0f
                     val a = angle + spread
                     val muzzleX = enemy.x + cos(a) * 32f
-                    val muzzleY = enemy.y - 58f + sin(a) * 32f
+                    val muzzleY = enemy.y - 78f + sin(a) * 32f
                     projectiles += Projectile(
                         id = nextId++,
                         ownerId = "enemy_${enemy.id}",
@@ -1338,7 +1516,7 @@ class CombatWorld(
                         x = muzzleX,
                         y = muzzleY,
                         prevX = enemy.x,
-                        prevY = enemy.y - 58f,
+                        prevY = enemy.y - 78f,
                         vx = cos(a) * 660f,
                         vy = sin(a) * 660f,
                         damage = if (enemy.kind == EnemyKind.BOSS) 16 else 10,
@@ -1355,7 +1533,7 @@ class CombatWorld(
         for (item in loots) {
             if (item.collected) continue
             item.bobPhase += dt * 4f
-            if (hypot(playerX - item.x, (playerY - 40f) - item.y) <= 58f) {
+            if (hypot(playerX - item.x, (playerY - 64f) - item.y) <= 76f) {
                 item.collected = true
                 audio.playPickupCoin()
                 when (item.type) {
@@ -1370,6 +1548,11 @@ class CombatWorld(
                     LootType.ARMOR -> {
                         armor = (armor + item.amount).coerceAtMost(maxArmor)
                         floatingTexts += FloatingText(item.x, item.y - 30f, "+${item.amount} ARMOR", Color(0xFF00D2D3))
+                    }
+                    LootType.ENERGY_DRINK -> {
+                        energyDrinks++
+                        boostEnergy = (boostEnergy + 30f).coerceAtMost(maxBoostEnergy)
+                        floatingTexts += FloatingText(item.x, item.y - 30f, "+BOOST DRINK", Color(0xFF00D2D3))
                     }
                     LootType.AMMO -> {
                         val w = activeWeapon
@@ -1547,10 +1730,13 @@ class CombatWorld(
             pt.vy += pt.gravity * dt
             pt.x += pt.vx * dt
             pt.y += pt.vy * dt
-            if (pt.bounceGround && pt.y >= groundY) {
-                pt.y = groundY
-                pt.vy = -pt.vy * 0.35f
-                pt.vx *= 0.65f
+            if (pt.bounceGround) {
+                val floorTarget = if (pt.y > groundY + 12f || !hasSurfaceSlabAt(pt.x)) tunnelFloorY else groundY
+                if (pt.y >= floorTarget) {
+                    pt.y = floorTarget
+                    pt.vy = -pt.vy * 0.35f
+                    pt.vx *= 0.65f
+                }
             }
         }
         val tIter = floatingTexts.iterator()
