@@ -1,0 +1,257 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated SENO player profile, progression, stats, and cosmetic inventory.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "callsign": { "type": "string" },
+        "selectedCharacter": { "type": "string", "enum": ["SEDO", "MNO"] },
+        "selectedOutfit": { "type": "string" },
+        "selectedWeaponSkin": { "type": "string" },
+        "xp": { "type": "integer" },
+        "level": { "type": "integer" },
+        "coins": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "deaths": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "matchesPlayed": { "type": "integer" },
+        "dungeonStageUnlocked": { "type": "integer" },
+        "dailyStreak": { "type": "integer" },
+        "lastDailyClaimDay": { "type": "string" },
+        "rankTier": { "type": "string", "enum": ["BRONZE", "SILVER", "GOLD", "PLATINUM", "DIAMOND", "COMMANDER"] },
+        "unlockedCosmetics": { "type": "array" },
+        "completedAchievements": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "callsign", "selectedCharacter", "selectedOutfit", "selectedWeaponSkin",
+        "xp", "level", "coins", "kills", "deaths", "wins", "matchesPlayed",
+        "dungeonStageUnlocked", "dailyStreak", "lastDailyClaimDay", "rankTier",
+        "unlockedCosmetics", "completedAchievements", "createdAt", "updatedAt"
+      ]
+    },
+    "MatchHistory": {
+      "title": "MatchHistory",
+      "description": "Immutable record of a completed SENO match.",
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string" },
+        "mapId": { "type": "string" },
+        "characterId": { "type": "string" },
+        "kills": { "type": "integer" },
+        "damageDealt": { "type": "integer" },
+        "coinsEarned": { "type": "integer" },
+        "xpEarned": { "type": "integer" },
+        "outcome": { "type": "string", "enum": ["VICTORY", "DEFEAT", "EXTRACTED"] },
+        "durationSeconds": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mode", "mapId", "characterId", "kills", "damageDealt", "coinsEarned", "xpEarned", "outcome", "durationSeconds", "createdAt"]
+    },
+    "StoreTransaction": {
+      "title": "StoreTransaction",
+      "description": "Audit log of virtual coin purchases and unlocks.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string" },
+        "itemType": { "type": "string" },
+        "costCoins": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "itemType", "costCoins", "balanceAfter", "createdAt"]
+    },
+    "MissionProgress": {
+      "title": "MissionProgress",
+      "description": "Daily and weekly mission progress per user.",
+      "type": "object",
+      "properties": {
+        "titleKey": { "type": "string" },
+        "progress": { "type": "integer" },
+        "target": { "type": "integer" },
+        "rewardCoins": { "type": "integer" },
+        "claimed": { "type": "boolean" },
+        "resetPeriod": { "type": "string", "enum": ["DAILY", "WEEKLY"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleKey", "progress", "target", "rewardCoins", "claimed", "resetPeriod", "createdAt", "updatedAt"]
+    },
+    "FriendEntry": {
+      "title": "FriendEntry",
+      "description": "User friend list entry.",
+      "type": "object",
+      "properties": {
+        "friendUid": { "type": "string" },
+        "callsign": { "type": "string" },
+        "rankTier": { "type": "string" },
+        "status": { "type": "string", "enum": ["ADDED", "ONLINE", "IN_MATCH"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["friendUid", "callsign", "rankTier", "status", "createdAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public competitive leaderboard standing without PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "callsign": { "type": "string" },
+        "selectedCharacter": { "type": "string" },
+        "rankTier": { "type": "string" },
+        "level": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "score": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "callsign", "selectedCharacter", "rankTier", "level", "kills", "wins", "score", "updatedAt"]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "Real-time multiplayer match room and lobby.",
+      "type": "object",
+      "properties": {
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string" },
+        "roomCode": { "type": "string" },
+        "mode": { "type": "string" },
+        "mapId": { "type": "string" },
+        "status": { "type": "string", "enum": ["WAITING", "IN_PROGRESS", "FINISHED"] },
+        "publicRoom": { "type": "boolean" },
+        "maxPlayers": { "type": "integer" },
+        "memberUids": { "type": "array" },
+        "safeZoneRadius": { "type": "number" },
+        "winnerId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hostId", "hostName", "roomCode", "mode", "mapId", "status", "publicRoom", "maxPlayers", "memberUids", "safeZoneRadius", "winnerId", "createdAt", "updatedAt"]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "Real-time player state inside a multiplayer room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "playerUid": { "type": "string" },
+        "callsign": { "type": "string" },
+        "characterId": { "type": "string" },
+        "outfitId": { "type": "string" },
+        "team": { "type": "string" },
+        "ready": { "type": "boolean" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "vx": { "type": "number" },
+        "vy": { "type": "number" },
+        "aimAngle": { "type": "number" },
+        "animState": { "type": "string" },
+        "facingRight": { "type": "boolean" },
+        "hp": { "type": "integer" },
+        "armor": { "type": "integer" },
+        "weaponId": { "type": "string" },
+        "kills": { "type": "integer" },
+        "deaths": { "type": "integer" },
+        "alive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "playerUid", "callsign", "characterId", "outfitId", "team", "ready", "x", "y", "vx", "vy", "aimAngle", "animState", "facingRight", "hp", "armor", "weaponId", "kills", "deaths", "alive", "updatedAt"]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "Room or team chat message.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "channel": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "senderId", "senderName", "channel", "text", "createdAt"]
+    },
+    "RoomEvent": {
+      "title": "RoomEvent",
+      "description": "Real-time shot, grenade, hit, or elimination event.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "eventType": { "type": "string" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "dx": { "type": "number" },
+        "dy": { "type": "number" },
+        "weaponId": { "type": "string" },
+        "damage": { "type": "integer" },
+        "targetUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "senderId", "eventType", "x", "y", "dx", "dy", "weaponId", "damage", "targetUid", "createdAt"]
+    },
+    "GlobalChatMessage": {
+      "title": "GlobalChatMessage",
+      "description": "Global tactical lobby chat message.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "rankTier": { "type": "string" },
+        "channel": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "rankTier", "channel", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated player profile and progression."
+    },
+    "/users/{userId}/match_history/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchHistory" },
+      "description": "Owner-isolated match history records."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/StoreTransaction" },
+      "description": "Owner-isolated virtual currency transaction logs."
+    },
+    "/users/{userId}/missions/{missionId}": {
+      "schema": { "$ref": "#/entities/MissionProgress" },
+      "description": "Owner-isolated daily/weekly mission progress."
+    },
+    "/users/{userId}/friends/{friendUid}": {
+      "schema": { "$ref": "#/entities/FriendEntry" },
+      "description": "Owner-isolated friends list."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public competitive leaderboard entries."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoom" },
+      "description": "Real-time multiplayer match rooms."
+    },
+    "/rooms/{roomId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/RoomPlayer" },
+      "description": "Synchronized player states inside a multiplayer room."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/RoomMessage" },
+      "description": "Real-time room and team chat messages."
+    },
+    "/rooms/{roomId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/RoomEvent" },
+      "description": "Real-time combat events in a multiplayer room."
+    },
+    "/global_chat/{messageId}": {
+      "schema": { "$ref": "#/entities/GlobalChatMessage" },
+      "description": "Global tactical lobby chat."
+    }
+  }
+}

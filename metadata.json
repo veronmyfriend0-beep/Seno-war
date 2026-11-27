@@ -1,0 +1,6 @@
+{
+  "name": "SENO",
+  "description": "2D multiplayer tactical battle royale, PvP arena, and roguelike dungeon combat game featuring SEDO & MNO with real-time rooms, progression, store, and Arabic/English RTL support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

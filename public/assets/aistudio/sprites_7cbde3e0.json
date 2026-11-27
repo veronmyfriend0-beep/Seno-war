@@ -1,0 +1,162 @@
+{
+  "s_idle": {
+    "file": "s_idle.webp",
+    "width": 2348,
+    "height": 392,
+    "frames": 4,
+    "frameWidth": 587,
+    "frameHeight": 392
+  },
+  "s_run": {
+    "file": "s_run.webp",
+    "width": 4696,
+    "height": 392,
+    "frames": 8,
+    "frameWidth": 587,
+    "frameHeight": 392
+  },
+  "s_jump": {
+    "file": "s_jump.webp",
+    "width": 2348,
+    "height": 392,
+    "frames": 4,
+    "frameWidth": 587,
+    "frameHeight": 392
+  },
+  "s_crouch": {
+    "file": "s_crouch.webp",
+    "width": 1174,
+    "height": 392,
+    "frames": 2,
+    "frameWidth": 587,
+    "frameHeight": 392
+  },
+  "s_fall": {
+    "file": "s_fall.webp",
+    "width": 1174,
+    "height": 392,
+    "frames": 2,
+    "frameWidth": 587,
+    "frameHeight": 392
+  },
+  "m1": {
+    "file": "m1.webp",
+    "width": 2600,
+    "height": 800,
+    "frames": 5,
+    "frameWidth": 520,
+    "frameHeight": 800
+  },
+  "m2": {
+    "file": "m2.webp",
+    "width": 2080,
+    "height": 800,
+    "frames": 4,
+    "frameWidth": 520,
+    "frameHeight": 800
+  },
+  "m0": {
+    "file": "m0.webp",
+    "width": 2080,
+    "height": 800,
+    "frames": 4,
+    "frameWidth": 520,
+    "frameHeight": 800
+  },
+  "sedo_big": {
+    "file": "sedo_big.webp",
+    "width": 317,
+    "height": 900
+  },
+  "mno_big": {
+    "file": "mno_big.webp",
+    "width": 369,
+    "height": 900
+  },
+  "coin": {
+    "file": "coin.png",
+    "width": 94,
+    "height": 96
+  },
+  "heart": {
+    "file": "heart.png",
+    "width": 117,
+    "height": 96
+  },
+  "icon": {
+    "file": "icon.png",
+    "width": 192,
+    "height": 192
+  },
+  "bg": {
+    "file": "bg.jpg",
+    "width": 768,
+    "height": 480
+  },
+  "bgfull": {
+    "file": "bgfull.jpg",
+    "width": 576,
+    "height": 1032
+  },
+  "ui_heart": {
+    "file": "ui_heart.png",
+    "width": 200,
+    "height": 200
+  },
+  "ui_heart0": {
+    "file": "ui_heart0.png",
+    "width": 196,
+    "height": 200
+  },
+  "ui_coin": {
+    "file": "ui_coin.png",
+    "width": 207,
+    "height": 200
+  },
+  "ui_star": {
+    "file": "ui_star.png",
+    "width": 185,
+    "height": 200
+  },
+  "ui_pause": {
+    "file": "ui_pause.png",
+    "width": 184,
+    "height": 200
+  },
+  "ui_left": {
+    "file": "ui_left.png",
+    "width": 217,
+    "height": 200
+  },
+  "ui_right": {
+    "file": "ui_right.png",
+    "width": 209,
+    "height": 200
+  },
+  "ui_up": {
+    "file": "ui_up.png",
+    "width": 206,
+    "height": 200
+  },
+  "ui_bar": {
+    "file": "ui_bar.png",
+    "width": 610,
+    "height": 133
+  },
+  "s_crawl": {
+    "file": "s_crawl.webp",
+    "width": 1174,
+    "height": 392,
+    "frames": 2,
+    "frameWidth": 587,
+    "frameHeight": 392
+  },
+  "mno_seq": {
+    "file": "mno_seq.webp",
+    "width": 2280,
+    "height": 500,
+    "frames": 6,
+    "frameWidth": 380,
+    "frameHeight": 500
+  }
+}
