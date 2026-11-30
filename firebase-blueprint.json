@@ -22,6 +22,8 @@
         "lastDailyClaimDay": { "type": "string" },
         "rankTier": { "type": "string", "enum": ["BRONZE", "SILVER", "GOLD", "PLATINUM", "DIAMOND", "COMMANDER"] },
         "unlockedCosmetics": { "type": "array" },
+        "unlockedWeapons": { "type": "array" },
+        "equippedWeapons": { "type": "array" },
         "completedAchievements": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" }
@@ -206,6 +208,24 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["senderId", "senderName", "rankTier", "channel", "text", "createdAt"]
+    },
+    "RoomVoicePacket": {
+      "title": "RoomVoicePacket",
+      "description": "Real-time voice chat audio frame and mute/block preferences inside a multiplayer room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "speakerUid": { "type": "string" },
+        "callsign": { "type": "string" },
+        "team": { "type": "string", "enum": ["ALPHA", "BRAVO", "SOLO"] },
+        "speaking": { "type": "boolean" },
+        "micMuted": { "type": "boolean" },
+        "seq": { "type": "integer" },
+        "audioB64": { "type": "string" },
+        "blockedListenerUids": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "speakerUid", "callsign", "team", "speaking", "micMuted", "seq", "audioB64", "blockedListenerUids", "updatedAt"]
     }
   },
   "firestore": {
@@ -248,6 +268,10 @@
     "/rooms/{roomId}/events/{eventId}": {
       "schema": { "$ref": "#/entities/RoomEvent" },
       "description": "Real-time combat events in a multiplayer room."
+    },
+    "/rooms/{roomId}/voice/{speakerId}": {
+      "schema": { "$ref": "#/entities/RoomVoicePacket" },
+      "description": "Real-time PUBG-style voice chat audio packets and listener blocks inside a room."
     },
     "/global_chat/{messageId}": {
       "schema": { "$ref": "#/entities/GlobalChatMessage" },

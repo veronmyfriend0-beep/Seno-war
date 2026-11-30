@@ -27,9 +27,22 @@ data class UserProfile(
     val lastDailyClaimDay: String = "",
     val rankTier: String = "BRONZE",
     val unlockedCosmetics: List<String> = listOf("sedo_desert_ops", "mno_shadow_rose", "desert_gold"),
+    val unlockedWeapons: List<String> = GameCatalog.starterWeapons,
+    val equippedWeapons: List<String> = GameCatalog.starterWeapons,
     val completedAchievements: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PresenceEntry(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val callsign: String = "",
+    val online: Boolean = false,
+    val status: String = "OFFLINE",
+    @ServerTimestamp val lastSeenAt: Timestamp? = null
 )
 
 @Keep
@@ -127,8 +140,10 @@ data class RoomPlayer(
     val callsign: String = "",
     val characterId: String = "SEDO",
     val outfitId: String = "sedo_desert_ops",
+    val weaponSkinId: String = "desert_gold",
     val team: String = "ALPHA",
     val ready: Boolean = false,
+    val online: Boolean = true,
     val x: Double = 200.0,
     val y: Double = 420.0,
     val vx: Double = 0.0,
@@ -184,4 +199,20 @@ data class GlobalChatMessage(
     val channel: String = "GLOBAL",
     val text: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class RoomVoicePacket(
+    @DocumentId val id: String = "",
+    val roomId: String = "",
+    val speakerUid: String = "",
+    val callsign: String = "",
+    val team: String = "SOLO",
+    val speaking: Boolean = false,
+    val micMuted: Boolean = true,
+    val seq: Long = 0L,
+    val audioB64: String = "",
+    val blockedListenerUids: List<String> = emptyList(),
+    @ServerTimestamp val updatedAt: Timestamp? = null
 )

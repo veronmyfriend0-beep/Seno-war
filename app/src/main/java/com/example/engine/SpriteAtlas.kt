@@ -61,6 +61,15 @@ class SpriteAtlas private constructor(
     val uiUp: SpriteSheetSpec get() = sheets.getValue("ui_up")
     val uiBar: SpriteSheetSpec get() = sheets.getValue("ui_bar")
 
+    val grenadeOlive: SpriteSheetSpec? get() = sheets["gear_grenade_olive"]
+    val helmetCrimson: SpriteSheetSpec? get() = sheets["gear_helmet_crimson"]
+    val medkitBox: SpriteSheetSpec? get() = sheets["gear_medkit"]
+    val fuelCan: SpriteSheetSpec? get() = sheets["gear_fuel"]
+
+    fun spriteOrNull(key: String): SpriteSheetSpec? = sheets[key]
+    fun weaponSprite(weaponId: String): SpriteSheetSpec? = sheets["wpn_$weaponId"]
+    fun ammoSprite(ammoBoxKey: String): SpriteSheetSpec? = sheets[ammoBoxKey]
+
     companion object {
         @Volatile private var cached: SpriteAtlas? = null
 

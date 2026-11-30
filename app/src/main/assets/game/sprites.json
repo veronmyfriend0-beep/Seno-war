@@ -158,5 +158,220 @@
     "frames": 6,
     "frameWidth": 380,
     "frameHeight": 500
+  },
+  "wpn_kestrel_ar": {
+    "file": "weapons/wpn_kestrel_ar.png",
+    "width": 502,
+    "height": 138
+  },
+  "wpn_akm_rifle": {
+    "file": "weapons/wpn_akm_rifle.png",
+    "width": 454,
+    "height": 137
+  },
+  "wpn_horizon_sr": {
+    "file": "weapons/wpn_horizon_sr.png",
+    "width": 504,
+    "height": 133
+  },
+  "wpn_scar_cyan": {
+    "file": "weapons/wpn_scar_cyan.png",
+    "width": 464,
+    "height": 161
+  },
+  "wpn_famas_crimson": {
+    "file": "weapons/wpn_famas_crimson.png",
+    "width": 452,
+    "height": 152
+  },
+  "wpn_mp5_gold": {
+    "file": "weapons/wpn_mp5_gold.png",
+    "width": 427,
+    "height": 168
+  },
+  "wpn_sandstorm_sg": {
+    "file": "weapons/wpn_sandstorm_sg.png",
+    "width": 490,
+    "height": 119
+  },
+  "wpn_bolt_galaxy_sr": {
+    "file": "weapons/wpn_bolt_galaxy_sr.png",
+    "width": 514,
+    "height": 126
+  },
+  "wpn_dune_pistol": {
+    "file": "weapons/wpn_dune_pistol.png",
+    "width": 213,
+    "height": 144
+  },
+  "wpn_revolver_crimson": {
+    "file": "weapons/wpn_revolver_crimson.png",
+    "width": 234,
+    "height": 135
+  },
+  "wpn_ump_arctic": {
+    "file": "weapons/wpn_ump_arctic.png",
+    "width": 302,
+    "height": 145
+  },
+  "wpn_viper_smg": {
+    "file": "weapons/wpn_viper_smg.png",
+    "width": 224,
+    "height": 136
+  },
+  "wpn_p90_gold": {
+    "file": "weapons/wpn_p90_gold.png",
+    "width": 335,
+    "height": 135
+  },
+  "wpn_titan_lmg": {
+    "file": "weapons/wpn_titan_lmg.png",
+    "width": 546,
+    "height": 116
+  },
+  "wpn_pan_dragon": {
+    "file": "weapons/wpn_pan_dragon.png",
+    "width": 259,
+    "height": 135
+  },
+  "wpn_tactical_blade": {
+    "file": "weapons/wpn_tactical_blade.png",
+    "width": 265,
+    "height": 52
+  },
+  "wpn_knife_stealth": {
+    "file": "weapons/wpn_knife_stealth.png",
+    "width": 275,
+    "height": 79
+  },
+  "wpn_bat_dragon": {
+    "file": "weapons/wpn_bat_dragon.png",
+    "width": 346,
+    "height": 74
+  },
+  "gear_frag_crimson": {
+    "file": "weapons/gear_frag_crimson.png",
+    "width": 123,
+    "height": 142
+  },
+  "gear_flash_gold": {
+    "file": "weapons/gear_flash_gold.png",
+    "width": 75,
+    "height": 137
+  },
+  "gear_grenade_olive": {
+    "file": "weapons/gear_grenade_olive.png",
+    "width": 105,
+    "height": 135
+  },
+  "gear_smoke_green": {
+    "file": "weapons/gear_smoke_green.png",
+    "width": 83,
+    "height": 152
+  },
+  "gear_molotov": {
+    "file": "weapons/gear_molotov.png",
+    "width": 92,
+    "height": 184
+  },
+  "gear_emp_cyan": {
+    "file": "weapons/gear_emp_cyan.png",
+    "width": 89,
+    "height": 171
+  },
+  "gear_smoke_red": {
+    "file": "weapons/gear_smoke_red.png",
+    "width": 77,
+    "height": 170
+  },
+  "gear_helmet_dark": {
+    "file": "weapons/gear_helmet_dark.png",
+    "width": 169,
+    "height": 137
+  },
+  "gear_helmet_camo": {
+    "file": "weapons/gear_helmet_camo.png",
+    "width": 160,
+    "height": 143
+  },
+  "gear_helmet_crimson": {
+    "file": "weapons/gear_helmet_crimson.png",
+    "width": 164,
+    "height": 141
+  },
+  "gear_pack_crimson": {
+    "file": "weapons/gear_pack_crimson.png",
+    "width": 120,
+    "height": 175
+  },
+  "gear_pack_blue": {
+    "file": "weapons/gear_pack_blue.png",
+    "width": 91,
+    "height": 157
+  },
+  "ammo_556": {
+    "file": "weapons/ammo_556.png",
+    "width": 144,
+    "height": 108
+  },
+  "ammo_762": {
+    "file": "weapons/ammo_762.png",
+    "width": 149,
+    "height": 105
+  },
+  "ammo_9mm": {
+    "file": "weapons/ammo_9mm.png",
+    "width": 143,
+    "height": 105
+  },
+  "ammo_300": {
+    "file": "weapons/ammo_300.png",
+    "width": 143,
+    "height": 107
+  },
+  "ammo_12g": {
+    "file": "weapons/ammo_12g.png",
+    "width": 136,
+    "height": 108
+  },
+  "wpn_frag_launcher": {
+    "file": "weapons/wpn_frag_launcher.png",
+    "width": 273,
+    "height": 71
+  },
+  "ammo_rpg": {
+    "file": "weapons/ammo_rpg.png",
+    "width": 273,
+    "height": 71
+  },
+  "ammo_round_762": {
+    "file": "weapons/ammo_round_762.png",
+    "width": 20,
+    "height": 93
+  },
+  "ammo_round_556": {
+    "file": "weapons/ammo_round_556.png",
+    "width": 20,
+    "height": 93
+  },
+  "ammo_shell_12g": {
+    "file": "weapons/ammo_shell_12g.png",
+    "width": 28,
+    "height": 71
+  },
+  "ammo_round_9mm": {
+    "file": "weapons/ammo_round_9mm.png",
+    "width": 22,
+    "height": 73
+  },
+  "gear_fuel": {
+    "file": "weapons/gear_fuel.png",
+    "width": 64,
+    "height": 97
+  },
+  "gear_medkit": {
+    "file": "weapons/gear_medkit.png",
+    "width": 130,
+    "height": 91
   }
 }

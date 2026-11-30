@@ -33,6 +33,8 @@ function validProfilePayload(uid, now) {
     lastDailyClaimDay: "",
     rankTier: "BRONZE",
     unlockedCosmetics: ["sedo_desert_ops", "mno_shadow_rose", "desert_gold"],
+    unlockedWeapons: ["kestrel_ar", "dune_pistol", "tactical_blade"],
+    equippedWeapons: ["kestrel_ar", "dune_pistol", "tactical_blade"],
     completedAchievements: [],
     createdAt: now,
     updatedAt: now,
@@ -222,16 +224,18 @@ test("Multiplayer rooms, join/leave, player sync, room chat, and terminal lockin
     })
   );
 
-  // Bob creates his RoomPlayer document
+  // Bob creates his RoomPlayer document with weaponSkinId and online status
   await assertSucceeds(
     bobDb.collection("rooms").doc("room_1").collection("players").doc(BOB_UID).set({
       roomId: "room_1",
       playerUid: BOB_UID,
       callsign: "MNO_Rose",
       characterId: "MNO",
-      outfitId: "mno_shadow_rose",
+      outfitId: "outfit_red_pajama",
+      weaponSkinId: "crimson_dragon",
       team: "BRAVO",
       ready: true,
+      online: true,
       x: 420.0,
       y: 300.0,
       vx: 0.0,
@@ -246,6 +250,15 @@ test("Multiplayer rooms, join/leave, player sync, room chat, and terminal lockin
       deaths: 0,
       alive: true,
       updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Bob updates his online/weaponSkinId status
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("room_1").collection("players").doc(BOB_UID).update({
+      online: false,
+      weaponSkinId: "arctic_ice",
+      updatedAt: new Date(Date.now() - 800),
     })
   );
 
@@ -329,5 +342,123 @@ test("Multiplayer rooms, join/leave, player sync, room chat, and terminal lockin
       status: "WAITING",
       updatedAt: new Date(Date.now() - 200),
     })
+  );
+});
+
+test("Presence allows owner writes, cross-user reads, and blocks spoofing", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("presence").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      callsign: "SEDO_Alpha",
+      online: true,
+      status: "ONLINE",
+      lastSeenAt: now,
+    })
+  );
+
+  await assertSucceeds(bobDb.collection("presence").get());
+  await assertSucceeds(
+    aliceDb.collection("presence").doc(ALICE_UID).update({
+      online: false,
+      status: "OFFLINE",
+      lastSeenAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    bobDb.collection("presence").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      callsign: "Spoof",
+      online: true,
+      status: "ONLINE",
+      lastSeenAt: now,
+    })
+  );
+  await assertFails(unauthDb.collection("presence").get());
+});
+
+test("Room voice packets allow speaker-owned frames, listener blocks, and reject spoofing or oversized payloads", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(aliceDb.collection("rooms").doc("voice_room_1").set(validRoomPayload(ALICE_UID, now)));
+
+  // Alice publishes valid speaking packet blocking Bob from hearing her
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("voice_room_1").collection("voice").doc(ALICE_UID).set({
+      roomId: "voice_room_1",
+      speakerUid: ALICE_UID,
+      callsign: "SEDO_Alpha",
+      team: "ALPHA",
+      speaking: true,
+      micMuted: false,
+      seq: 1,
+      audioB64: "f39/f39/f39/",
+      blockedListenerUids: [BOB_UID],
+      updatedAt: now,
+    })
+  );
+
+  // Bob can read voice packets in the room via roomId query
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("voice_room_1").collection("voice").where("roomId", "==", "voice_room_1").get()
+  );
+
+  // Bob cannot overwrite or spoof Alice's voice doc
+  await assertFails(
+    bobDb.collection("rooms").doc("voice_room_1").collection("voice").doc(ALICE_UID).set({
+      roomId: "voice_room_1",
+      speakerUid: ALICE_UID,
+      callsign: "Spoofer",
+      team: "ALPHA",
+      speaking: false,
+      micMuted: true,
+      seq: 2,
+      audioB64: "",
+      blockedListenerUids: [],
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Oversized audio payload (> 12000 chars) rejected
+  await assertFails(
+    bobDb.collection("rooms").doc("voice_room_1").collection("voice").doc(BOB_UID).set({
+      roomId: "voice_room_1",
+      speakerUid: BOB_UID,
+      callsign: "MNO_Rose",
+      team: "BRAVO",
+      speaking: true,
+      micMuted: false,
+      seq: 1,
+      audioB64: "A".repeat(12500),
+      blockedListenerUids: [],
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Non-existent room rejected
+  await assertFails(
+    bobDb.collection("rooms").doc("nonexistent_room").collection("voice").doc(BOB_UID).set({
+      roomId: "nonexistent_room",
+      speakerUid: BOB_UID,
+      callsign: "MNO_Rose",
+      team: "BRAVO",
+      speaking: false,
+      micMuted: true,
+      seq: 1,
+      audioB64: "",
+      blockedListenerUids: [],
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Owner can clean up their own voice packet
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("voice_room_1").collection("voice").doc(ALICE_UID).delete()
   );
 });

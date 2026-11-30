@@ -1,7 +1,11 @@
 package com.example.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -10,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,31 +27,46 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FlightTakeoff
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VoiceOverOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -66,16 +87,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -91,9 +114,9 @@ import com.example.engine.PlayerInputState
 import com.example.engine.SenoAudioEngine
 import com.example.engine.SpriteAtlas
 import com.example.engine.drawDestructibleProp
+import com.example.engine.drawEnvironmentBackdrops
 import com.example.engine.drawHeldTacticalWeapon
 import com.example.engine.drawPlayableCharacter
-import com.example.engine.drawSpriteFrameFeetAnchored
 import com.example.engine.drawTacticalEnemy
 import com.example.engine.drawTacticalLootPickup
 import com.example.engine.drawTacticalReticle
@@ -132,7 +155,17 @@ fun CombatScreen(
     roomEvents: List<RoomEvent>,
     roomStatus: String? = null,
     roomWinnerId: String = "",
-    onSyncPlayer: (Double, Double, Double, Double, Double, String, Boolean, Long, Long, String, Long, Long, Boolean) -> Unit,
+    micMuted: Boolean = true,
+    speakerMuted: Boolean = false,
+    speakingUids: Set<String> = emptySet(),
+    mutedSpeakerUids: Set<String> = emptySet(),
+    blockedForListenerUids: Set<String> = emptySet(),
+    onSetMicEnabled: (Boolean) -> Unit = {},
+    onToggleSpeakerMute: () -> Unit = {},
+    onToggleMuteIncomingPlayer: (String) -> Unit = {},
+    onToggleBlockOutgoingPlayer: (String) -> Unit = {},
+    onShowVoiceNotice: (String) -> Unit = {},
+    onSyncPlayer: (String, String, Double, Double, Double, Double, Double, String, Boolean, Long, Long, String, Long, Long, Boolean) -> Unit,
     onBroadcastShot: (Double, Double, Double, Double, String) -> Unit,
     onBroadcastHit: (String, Int, String) -> Unit,
     onBroadcastEliminate: (String) -> Unit = {},
@@ -141,8 +174,44 @@ fun CombatScreen(
     onNextStage: ((Int) -> Unit)?,
     onExitToLobby: () -> Unit
 ) {
+    val context = LocalContext.current
     val strings = SenoStrings.forLang(settings.language)
+    var showVoicePanel by remember { mutableStateOf(false) }
+    var voiceNoticeMsg by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(voiceNoticeMsg) {
+        if (voiceNoticeMsg != null) {
+            kotlinx.coroutines.delay(3000L)
+            voiceNoticeMsg = null
+        }
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onSetMicEnabled(true)
+        } else {
+            onSetMicEnabled(false)
+            voiceNoticeMsg = strings.micPermissionRequired
+            onShowVoiceNotice(strings.micPermissionRequired)
+        }
+    }
+    val handleMicToggle = {
+        if (!micMuted) {
+            onSetMicEnabled(false)
+        } else {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPerm) {
+                onSetMicEnabled(true)
+            } else {
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
     val mapEnv = remember(config.mapId) { GameCatalog.mapById(config.mapId) }
+    val arenaBackdrop = ImageBitmap.imageResource(arenaDrawableRes(mapEnv.id))
 
     val world = remember(config) {
         CombatWorld(
@@ -158,7 +227,8 @@ fun CombatScreen(
             localUid = localUid,
             audio = audio,
             graphicsQuality = settings.graphicsQuality,
-            bloodVfxIntensity = settings.bloodVfxIntensity
+            bloodVfxIntensity = settings.bloodVfxIntensity,
+            equippedWeaponIds = config.equippedWeapons
         ).apply {
             this.onFireNetworkShot = { x, y, dx, dy, wid ->
                 onBroadcastShot(x.toDouble(), y.toDouble(), dx.toDouble(), dy.toDouble(), wid)
@@ -171,6 +241,27 @@ fun CombatScreen(
             }
             this.onOnlineMatchVictory = { winnerUid ->
                 onOnlineMatchVictory(winnerUid)
+            }
+            this.onImmediateStateFlush = {
+                if (config.isOnlineRoom) {
+                    onSyncPlayer(
+                        config.outfitId,
+                        config.weaponSkinId,
+                        this.playerX.toDouble(),
+                        this.playerY.toDouble(),
+                        this.playerVx.toDouble(),
+                        this.playerVy.toDouble(),
+                        this.aimAngle.toDouble(),
+                        this.animState.name,
+                        this.facingRight,
+                        this.hp.toLong(),
+                        this.armor.toLong(),
+                        this.activeWeapon.id,
+                        this.kills.toLong(),
+                        this.deaths.toLong(),
+                        this.hp > 0 && this.respawnTimer <= 0f
+                    )
+                }
             }
         }
     }
@@ -193,6 +284,7 @@ fun CombatScreen(
     LaunchedEffect(roomStatus, roomWinnerId) {
         if (config.isOnlineRoom && roomStatus == "FINISHED" && !world.matchFinished) {
             val won = roomWinnerId == localUid ||
+                roomWinnerId == "TEAM:${world.localTeam}" ||
                 (config.mode == GameModeId.DUNGEON_COOP && roomWinnerId.isNotBlank())
             world.finishMatch(if (won) "VICTORY" else "DEFEAT")
         }
@@ -200,6 +292,7 @@ fun CombatScreen(
 
     var isPaused by remember { mutableStateOf(false) }
     var frameTick by remember { mutableIntStateOf(0) }
+    var hudTick by remember { mutableIntStateOf(0) }
     var summaryReported by remember { mutableStateOf(false) }
 
     // Input states (explicit & command-driven; joystick only for movement)
@@ -238,10 +331,11 @@ fun CombatScreen(
         }
     }
 
-    // 60 FPS Simulation Loop + Online Position Sync
+    // 60 FPS Simulation Loop + 18 Hz Online Position Sync + 15 Hz HUD Refresh
     LaunchedEffect(world, isPaused) {
         var lastNs = 0L
         var syncAccum = 0f
+        var hudAccum = 0f
         while (true) {
             withFrameNanos { nowNs ->
                 if (lastNs == 0L) lastNs = nowNs
@@ -273,6 +367,8 @@ fun CombatScreen(
                         selectWeaponSlot = slotQueued,
                         resetRangeTrigger = resetRangeQueued
                     )
+                    val immediateAction = jumpQueued || dodgeQueued || reloadQueued || meleeQueued ||
+                        grenadeQueued || healQueued || drinkQueued || switchQueued || slotQueued != null
                     jumpQueued = false
                     dodgeQueued = false
                     reloadQueued = false
@@ -288,9 +384,11 @@ fun CombatScreen(
 
                     if (config.isOnlineRoom) {
                         syncAccum += dt
-                        if (syncAccum >= 0.14f) {
+                        if (syncAccum >= 0.055f) {
                             syncAccum = 0f
                             onSyncPlayer(
+                                config.outfitId,
+                                config.weaponSkinId,
                                 world.playerX.toDouble(),
                                 world.playerY.toDouble(),
                                 world.playerVx.toDouble(),
@@ -307,11 +405,19 @@ fun CombatScreen(
                             )
                         }
                     }
+                    hudAccum += dt
+                    if (immediateAction || hudAccum >= 0.065f) {
+                        hudAccum = 0f
+                        hudTick++
+                    }
                 }
                 if (world.matchFinished && !summaryReported) {
                     summaryReported = true
+                    hudTick++
                     if (config.isOnlineRoom) {
                         onSyncPlayer(
+                            config.outfitId,
+                            config.weaponSkinId,
                             world.playerX.toDouble(),
                             world.playerY.toDouble(),
                             0.0,
@@ -331,33 +437,6 @@ fun CombatScreen(
                 }
                 frameTick++
             }
-        }
-    }
-
-    val outfitColorFilter = remember(config.outfitId) {
-        when (config.outfitId) {
-            "sedo_stealth_black" -> ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.35f) })
-            "sedo_arctic_wolf", "mno_cyber_valkyrie" -> ColorFilter.colorMatrix(
-                ColorMatrix(
-                    floatArrayOf(
-                        0.85f, 0f, 0f, 0f, 0f,
-                        0f, 1.05f, 0.1f, 0f, 10f,
-                        0f, 0.1f, 1.2f, 0f, 25f,
-                        0f, 0f, 0f, 1f, 0f
-                    )
-                )
-            )
-            "sedo_crimson_guard", "mno_royal_ivory" -> ColorFilter.colorMatrix(
-                ColorMatrix(
-                    floatArrayOf(
-                        1.15f, 0.05f, 0f, 0f, 18f,
-                        0f, 0.95f, 0f, 0f, 4f,
-                        0f, 0f, 0.85f, 0f, 0f,
-                        0f, 0f, 0f, 1f, 0f
-                    )
-                )
-            )
-            else -> null
         }
     }
 
@@ -435,8 +514,26 @@ fun CombatScreen(
                 val shakeX = if (world.screenShake > 0.2f) sin(world.animTimer * 68f) * world.screenShake else 0f
                 val shakeY = if (world.screenShake > 0.2f) cos(world.animTimer * 57f) * world.screenShake else 0f
 
-                // Sky Backdrop
+                // Sky & Custom Arena Parallax Backdrop
                 drawRect(brush = Brush.verticalGradient(listOf(mapEnv.skyTop, mapEnv.skyBottom)), size = size)
+                run {
+                    val arenaW = (size.width * 1.15f).toInt().coerceAtLeast(1)
+                    val arenaH = (size.height * 0.88f).toInt().coerceAtLeast(1)
+                    val arenaParallax = -((world.camX * 0.12f) % arenaW)
+                    drawImage(
+                        image = arenaBackdrop,
+                        dstOffset = IntOffset(arenaParallax.toInt(), 0),
+                        dstSize = IntSize(arenaW, arenaH),
+                        alpha = if (mapEnv.useDesertBgImage) 0.34f else 0.44f
+                    )
+                    drawImage(
+                        image = arenaBackdrop,
+                        dstOffset = IntOffset((arenaParallax + arenaW).toInt(), 0),
+                        dstSize = IntSize(arenaW, arenaH),
+                        alpha = if (mapEnv.useDesertBgImage) 0.34f else 0.44f
+                    )
+                    drawRect(mapEnv.skyTop.copy(alpha = 0.28f), size = size)
+                }
                 if (mapEnv.useDesertBgImage) {
                     val bgImg = atlas.bg.bitmap
                     val parallaxOffset = -(world.camX * 0.18f) % size.width
@@ -444,13 +541,13 @@ fun CombatScreen(
                         image = bgImg,
                         dstOffset = IntOffset(parallaxOffset.toInt(), 0),
                         dstSize = IntSize(size.width.toInt(), (size.height * 0.85f).toInt()),
-                        alpha = 0.72f
+                        alpha = 0.56f
                     )
                     drawImage(
                         image = bgImg,
                         dstOffset = IntOffset((parallaxOffset + size.width).toInt(), 0),
                         dstSize = IntSize(size.width.toInt(), (size.height * 0.85f).toInt()),
-                        alpha = 0.72f
+                        alpha = 0.56f
                     )
                 }
 
@@ -458,7 +555,15 @@ fun CombatScreen(
                     scale(scale, scale, pivot = Offset.Zero)
                     translate(left = -world.camX + shakeX, top = -world.camY + shakeY)
                 }) {
-                    // Surface Ground Slabs, 3 Access Shafts & Mini-Militia Underground Tunnels
+                    // Environment silhouettes (watchtowers, pines, silos, castle battlements)
+                    drawEnvironmentBackdrops(
+                        mapId = mapEnv.id,
+                        worldWidth = world.worldWidth,
+                        groundY = world.groundY,
+                        accentColor = mapEnv.accentColor
+                    )
+
+                    // Surface Ground Slabs, 4 Access Shafts & Mini-Militia Underground Tunnels
                     drawUndergroundTunnelsAndLights(
                         worldWidth = world.worldWidth,
                         groundY = world.groundY,
@@ -516,7 +621,7 @@ fun CombatScreen(
                         drawTacticalEnemy(enemy)
                     }
 
-                    // Remote Online Players (1.5x scaled + Jetpack)
+                    // Remote Online Players (1.5x scaled + Jetpack + Synced Outfit & Weapon Skin)
                     for (rp in world.smoothedRemotePlayers.values) {
                         if (rp.playerUid == localUid || !rp.alive) continue
                         val rChar = if (rp.characterId == "MNO") CharacterId.MNO else CharacterId.SEDO
@@ -536,7 +641,8 @@ fun CombatScreen(
                             onGround = rOnGround,
                             groundY = if (rp.y > world.tunnelCeilingY) world.tunnelFloorY else world.groundY,
                             dodgeTimer = 0f,
-                            isFlying = rFlying
+                            isFlying = rFlying,
+                            outfitId = rp.outfitId
                         )
                         val rShoulderY = rp.y - when (rAnim) {
                             PlayerAnimState.CRAWL -> 39f
@@ -545,12 +651,13 @@ fun CombatScreen(
                         }
                         drawHeldTacticalWeapon(
                             weapon = GameCatalog.weaponById(rp.weaponId),
-                            weaponSkinId = "default",
+                            weaponSkinId = rp.weaponSkinId,
                             shoulderX = rp.x,
                             shoulderY = rShoulderY,
                             aimAngle = rp.aimAngle,
                             recoilOffset = 0f,
-                            muzzleFlashActive = false
+                            muzzleFlashActive = false,
+                            atlas = atlas
                         )
                         val ratio = (rp.hp.toFloat() / 100f).coerceIn(0f, 1f)
                         val barColor = if (world.isTeammateTeam(rp.team)) SquadEmerald else CrimsonAlert
@@ -558,7 +665,7 @@ fun CombatScreen(
                         drawRect(barColor, Offset(rp.x - 32f, rp.y - 182f), Size(64f * ratio, 7f))
                     }
 
-                    // Local Playable Character (1.5x SEDO / MNO with Jetpack & Roll)
+                    // Local Playable Character (1.5x SEDO / MNO with Jetpack, Roll & Selected Outfit)
                     val playerAlpha = if (world.invulnTimer > 0f && ((world.animTimer * 20f).toInt() % 2 == 0)) 0.55f else 1f
                     drawPlayableCharacter(
                         atlas = atlas,
@@ -575,7 +682,7 @@ fun CombatScreen(
                         dodgeTimer = world.dodgeTimer,
                         isFlying = world.isFlying,
                         alpha = playerAlpha,
-                        colorFilter = outfitColorFilter
+                        outfitId = config.outfitId
                     )
 
                     val shoulderY = world.shoulderAnchorY()
@@ -586,7 +693,8 @@ fun CombatScreen(
                         shoulderY = shoulderY,
                         aimAngle = world.aimAngle,
                         recoilOffset = world.recoilOffset,
-                        muzzleFlashActive = world.muzzleFlashTimer > 0f
+                        muzzleFlashActive = world.muzzleFlashTimer > 0f,
+                        atlas = atlas
                     )
 
                     val reloadProg = if (world.reloadTimer > 0f) 1f - (world.reloadTimer / world.reloadTotalSec).coerceIn(0f, 1f) else 0f
@@ -599,10 +707,23 @@ fun CombatScreen(
                         isReloading = world.reloadTimer > 0f
                     )
 
-                    // Projectiles & Tracers
+                    // Projectiles, Grenades & Tracers
                     for (p in world.projectiles) {
                         if (p.isGrenade) {
-                            drawCircle(SquadEmerald, radius = 9f, center = Offset(p.x, p.y))
+                            val gSpec = atlas.grenadeOlive
+                            if (gSpec != null) {
+                                withTransform({
+                                    rotate(degrees = world.animTimer * 360f, pivot = Offset(p.x, p.y))
+                                }) {
+                                    drawImage(
+                                        gSpec.bitmap,
+                                        dstOffset = IntOffset((p.x - 11f).toInt(), (p.y - 13f).toInt()),
+                                        dstSize = IntSize(22, 26)
+                                    )
+                                }
+                            } else {
+                                drawCircle(SquadEmerald, radius = 9f, center = Offset(p.x, p.y))
+                            }
                         } else {
                             drawLine(
                                 color = p.color,
@@ -628,13 +749,22 @@ fun CombatScreen(
                     )
                 }
 
-                // Screen Damage Edge Vignette Flash
+                // Screen Damage Edge Vignette + Directional Indicator
                 if (world.hitFlashTimer > 0f) {
+                    val dmgAlpha = (world.hitFlashTimer / 0.18f).coerceIn(0f, 1f)
                     drawRect(
-                        color = CrimsonAlert.copy(alpha = (world.hitFlashTimer / 0.18f) * 0.34f),
+                        color = CrimsonAlert.copy(alpha = dmgAlpha * 0.34f),
                         size = size,
                         style = Stroke(width = 28f)
                     )
+                    if (abs(world.lastDamageDirX) > 0.1f) {
+                        val edgeX = if (world.lastDamageDirX > 0f) size.width - 20f else 0f
+                        drawRect(
+                            color = CrimsonAlert.copy(alpha = dmgAlpha * 0.65f),
+                            topLeft = Offset(edgeX, size.height * 0.2f),
+                            size = Size(20f, size.height * 0.6f)
+                        )
+                    }
                 }
             }
 
@@ -650,7 +780,9 @@ fun CombatScreen(
             }
         }
 
-        // 3. Top Tactical In-Game HUD
+        // 3. Top Tactical In-Game HUD (reads hudTick at ~15Hz so Canvas stays isolated at 60 FPS)
+        @Suppress("UNUSED_EXPRESSION")
+        hudTick
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -876,56 +1008,300 @@ fun CombatScreen(
                 }
             }
 
-            // Right HUD: Live Minimap (showing tunnels & surface) + Pause Button
-            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Canvas(
-                    modifier = Modifier
-                        .size(width = 132.dp, height = 56.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(ObsidianNight.copy(alpha = 0.84f))
-                        .border(1.dp, CommandGold.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                ) {
-                    @Suppress("UNUSED_EXPRESSION")
-                    frameTick
-                    val sx = size.width / world.worldWidth
-                    val sy = size.height / world.worldHeight
-                    if (config.mode == GameModeId.BATTLE_ROYALE) {
-                        val l = (world.safeZoneCenterX - world.safeZoneHalfWidth) * sx
-                        val w = (world.safeZoneHalfWidth * 2f) * sx
-                        drawRect(CyberCyan.copy(alpha = 0.16f), Offset(l, 0f), Size(w, size.height))
+            // Right HUD: Live Minimap + Pause Button + PUBG Squad Voice Controls
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Canvas(
+                        modifier = Modifier
+                            .size(width = 132.dp, height = 56.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ObsidianNight.copy(alpha = 0.84f))
+                            .border(1.dp, CommandGold.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                    ) {
+                        @Suppress("UNUSED_EXPRESSION")
+                        frameTick
+                        val sx = size.width / world.worldWidth
+                        val sy = size.height / world.worldHeight
+                        if (config.mode == GameModeId.BATTLE_ROYALE) {
+                            val l = (world.safeZoneCenterX - world.safeZoneHalfWidth) * sx
+                            val w = (world.safeZoneHalfWidth * 2f) * sx
+                            drawRect(CyberCyan.copy(alpha = 0.16f), Offset(l, 0f), Size(w, size.height))
+                        }
+                        world.platforms.filter { !it.destroyed }.forEach {
+                            drawRect(Color.Gray, Offset(it.x * sx, it.y * sy), Size((it.w * sx).coerceAtLeast(2f), 2f))
+                        }
+                        drawLine(CyberCyan.copy(alpha = 0.45f), Offset(0f, world.tunnelFloorY * sy), Offset(size.width, world.tunnelFloorY * sy), strokeWidth = 1.5f)
+                        world.enemies.filter { it.alive }.forEach {
+                            drawCircle(CrimsonAlert, radius = if (it.kind == EnemyKind.BOSS) 4f else 2.5f, center = Offset(it.x * sx, it.y * sy))
+                        }
+                        remotePlayers.filter { it.playerUid != localUid && it.alive }.forEach {
+                            drawCircle(CommandGold, radius = 3f, center = Offset(it.x.toFloat() * sx, it.y.toFloat() * sy))
+                        }
+                        drawCircle(SquadEmerald, radius = 4f, center = Offset(world.playerX * sx, world.playerY * sy))
                     }
-                    world.platforms.filter { !it.destroyed }.forEach {
-                        drawRect(Color.Gray, Offset(it.x * sx, it.y * sy), Size((it.w * sx).coerceAtLeast(2f), 2f))
-                    }
-                    drawLine(CyberCyan.copy(alpha = 0.45f), Offset(0f, world.tunnelFloorY * sy), Offset(size.width, world.tunnelFloorY * sy), strokeWidth = 1.5f)
-                    world.enemies.filter { it.alive }.forEach {
-                        drawCircle(CrimsonAlert, radius = if (it.kind == EnemyKind.BOSS) 4f else 2.5f, center = Offset(it.x * sx, it.y * sy))
-                    }
-                    remotePlayers.filter { it.playerUid != localUid && it.alive }.forEach {
-                        drawCircle(CommandGold, radius = 3f, center = Offset(it.x.toFloat() * sx, it.y.toFloat() * sy))
-                    }
-                    drawCircle(SquadEmerald, radius = 4f, center = Offset(world.playerX * sx, world.playerY * sy))
+
+                    Image(
+                        bitmap = atlas.uiPause.bitmap,
+                        contentDescription = strings.pauseTitle,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable { isPaused = true }
+                            .testTag("combat_pause_button")
+                    )
                 }
 
-                Image(
-                    bitmap = atlas.uiPause.bitmap,
-                    contentDescription = strings.pauseTitle,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clickable { isPaused = true }
-                        .testTag("combat_pause_button")
-                )
+                if (config.isOnlineRoom) {
+                    val activeSpeakerName = remotePlayers.firstOrNull { it.playerUid in speakingUids }?.callsign
+                        ?: if (localUid in speakingUids) strings.micOnLabel else null
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (activeSpeakerName != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ObsidianNight.copy(alpha = 0.84f))
+                                    .border(1.dp, SquadEmerald, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Default.GraphicEq, contentDescription = strings.speakingLabel, tint = SquadEmerald, modifier = Modifier.size(14.dp))
+                                Text(activeSpeakerName, style = MaterialTheme.typography.labelSmall, color = SquadEmerald, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        // Speaker Mute / Unmute Pill
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ObsidianNight.copy(alpha = 0.84f))
+                                .border(1.5.dp, if (speakerMuted) CrimsonAlert else CyberCyan, RoundedCornerShape(10.dp))
+                                .clickable(onClick = onToggleSpeakerMute)
+                                .testTag("combat_voice_speaker_btn"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (speakerMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (speakerMuted) strings.speakerMutedLabel else strings.speakerOnLabel,
+                                tint = if (speakerMuted) CrimsonAlert else CyberCyan,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        // Mic Mute / Unmute Pill
+                        val localSpeaking = localUid in speakingUids
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    when {
+                                        localSpeaking -> SquadEmerald.copy(alpha = 0.3f)
+                                        else -> ObsidianNight.copy(alpha = 0.84f)
+                                    }
+                                )
+                                .border(
+                                    width = if (localSpeaking) 2.dp else 1.5.dp,
+                                    color = if (micMuted) CrimsonAlert else SquadEmerald,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable(onClick = handleMicToggle)
+                                .testTag("combat_voice_mic_btn"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (micMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                                contentDescription = if (micMuted) strings.micMutedLabel else strings.micOnLabel,
+                                tint = if (micMuted) CrimsonAlert else SquadEmerald,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        // Squad Voice Per-Player Panel Toggle
+                        Box(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (showVoicePanel) CommandGold else ObsidianNight.copy(alpha = 0.84f))
+                                .border(1.5.dp, CommandGold, RoundedCornerShape(10.dp))
+                                .clickable { showVoicePanel = !showVoicePanel }
+                                .padding(horizontal = 10.dp)
+                                .testTag("combat_voice_panel_btn"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(
+                                    Icons.Default.RecordVoiceOver,
+                                    contentDescription = strings.voiceChatTitle,
+                                    tint = if (showVoicePanel) ObsidianNight else CommandGold,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    strings.squadVoiceBtn,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (showVoicePanel) ObsidianNight else CommandGold,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+
+                    if (voiceNoticeMsg != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ObsidianNight.copy(alpha = 0.90f))
+                                .border(1.dp, CrimsonAlert, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = voiceNoticeMsg.orEmpty(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CrimsonAlert
+                            )
+                        }
+                    }
+
+                    if (showVoicePanel) {
+                        val otherPlayers = remotePlayers.filter { it.playerUid != localUid }
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = ArmoredSurface.copy(alpha = 0.95f)),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .width(320.dp)
+                                .heightIn(max = 220.dp)
+                                .border(1.5.dp, CommandGold.copy(alpha = 0.8f), RoundedCornerShape(14.dp))
+                                .testTag("combat_voice_panel_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        strings.voiceChatTitle,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = CommandGold,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    IconButton(
+                                        onClick = { showVoicePanel = false },
+                                        modifier = Modifier.size(48.dp).testTag("close_combat_voice_panel")
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = strings.cancel, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                                if (otherPlayers.isEmpty()) {
+                                    Text(
+                                        strings.waitingPlayers,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    )
+                                } else {
+                                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        items(otherPlayers, key = { it.playerUid }) { rp ->
+                                            val isSpk = rp.playerUid in speakingUids
+                                            val isInMuted = rp.playerUid in mutedSpeakerUids
+                                            val isOutBlocked = rp.playerUid in blockedForListenerUids
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(ObsidianNight.copy(alpha = 0.78f))
+                                                    .border(
+                                                        1.dp,
+                                                        if (isSpk) SquadEmerald else Color.White.copy(alpha = 0.14f),
+                                                        RoundedCornerShape(10.dp)
+                                                    )
+                                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    if (isSpk) {
+                                                        Icon(Icons.Default.GraphicEq, contentDescription = strings.speakingLabel, tint = SquadEmerald, modifier = Modifier.size(15.dp))
+                                                    }
+                                                    Column {
+                                                        Text(
+                                                            rp.callsign,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = if (isSpk) SquadEmerald else Color.White,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(rp.team, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = CyberCyan)
+                                                    }
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    IconButton(
+                                                        onClick = { onToggleMuteIncomingPlayer(rp.playerUid) },
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .clip(RoundedCornerShape(9.dp))
+                                                            .background(if (isInMuted) CrimsonAlert.copy(alpha = 0.22f) else Color(0xFF1A2230))
+                                                            .border(1.dp, if (isInMuted) CrimsonAlert else CyberCyan.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
+                                                            .testTag("combat_voice_mute_in_${rp.playerUid}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (isInMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                                            contentDescription = if (isInMuted) strings.unmutePlayerLabel else strings.mutePlayerLabel,
+                                                            tint = if (isInMuted) CrimsonAlert else CyberCyan,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = { onToggleBlockOutgoingPlayer(rp.playerUid) },
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .clip(RoundedCornerShape(9.dp))
+                                                            .background(if (isOutBlocked) CommandGold.copy(alpha = 0.22f) else Color(0xFF1A2230))
+                                                            .border(1.dp, if (isOutBlocked) CommandGold else SquadEmerald.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
+                                                            .testTag("combat_voice_block_out_${rp.playerUid}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (isOutBlocked) Icons.Default.VoiceOverOff else Icons.Default.RecordVoiceOver,
+                                                            contentDescription = if (isOutBlocked) strings.allowMyVoiceLabel else strings.blockMyVoiceLabel,
+                                                            tint = if (isOutBlocked) CommandGold else SquadEmerald,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        // 4. Bottom Dual Tactile Controls (Joystick ONLY on movement side — arrows removed!)
+        // 4. Bottom Dual Tactile Controls (Joystick ONLY on movement side — opacity synced with settings)
         val swapSides = settings.controlHandedness == ControlHandedness.LEFT_HANDED
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .alpha(settings.controlOpacity.coerceIn(0.35f, 1f)),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom
         ) {
@@ -965,42 +1341,102 @@ fun CombatScreen(
 
             val combatCluster: @Composable () -> Unit = {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // Explicit 1..N Weapon Selector Slots + Ammo Counter
+                    // Interactive Weapon Sprite Slot Boxes (each box displays Weapon Sprite + Live Ammo underneath; tap any box to switch)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
-                            .background(ObsidianNight.copy(alpha = 0.80f), RoundedCornerShape(10.dp))
-                            .border(1.dp, world.activeWeapon.accentColor.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .widthIn(max = 360.dp)
+                            .horizontalScroll(rememberScrollState())
+                            .background(ObsidianNight.copy(alpha = 0.78f), RoundedCornerShape(12.dp))
+                            .border(1.dp, world.activeWeapon.accentColor.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 6.dp, vertical = 5.dp)
                     ) {
                         world.loadout.forEachIndexed { idx, w ->
                             val active = idx == world.activeWeaponIdx
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 36.dp, height = 40.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (active) w.accentColor else Color.Transparent)
-                                    .border(1.dp, w.accentColor.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-                                    .clickable { slotQueued = idx }
-                                    .testTag("weapon_slot_$idx"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    "${idx + 1}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (active) ObsidianNight else Color.White,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            val wpnSpec = atlas.weaponSprite(w.id)
+                            val ammoSpec = atlas.ammoSprite(w.ammoBoxKey)
+                            val mag = world.magAmmo[w.id] ?: 0
+                            val res = world.reserveAmmo[w.id] ?: 0
+                            val ammoText = when {
+                                active && world.reloadTimer > 0f -> strings.hudReloading
+                                w.isMelee -> "∞"
+                                else -> "$mag/$res"
                             }
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        Column(modifier = Modifier.padding(end = 4.dp)) {
-                            Text(world.activeWeapon.displayName(settings.language), style = MaterialTheme.typography.labelSmall, color = world.activeWeapon.accentColor)
-                            val ammoText = if (world.reloadTimer > 0f) strings.hudReloading
-                            else if (world.activeWeapon.isMelee) strings.meleeLabel
-                            else "${world.magAmmo[world.activeWeapon.id] ?: 0}/${world.reserveAmmo[world.activeWeapon.id] ?: 0}"
-                            Text(ammoText, style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                            val lowAmmo = !w.isMelee && mag == 0 && res == 0
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .size(width = 86.dp, height = 56.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(
+                                        if (active) w.accentColor.copy(alpha = 0.24f) else Color(0xFF101622).copy(alpha = 0.92f)
+                                    )
+                                    .border(
+                                        width = if (active) 1.8.dp else 1.dp,
+                                        color = if (active) w.accentColor else Color.White.copy(alpha = 0.22f),
+                                        shape = RoundedCornerShape(9.dp)
+                                    )
+                                    .clickable { slotQueued = idx }
+                                    .padding(horizontal = 5.dp, vertical = 4.dp)
+                                    .testTag("weapon_slot_$idx")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (wpnSpec != null) {
+                                        Image(
+                                            bitmap = wpnSpec.bitmap,
+                                            contentDescription = w.displayName(settings.language),
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    scaleX = if (w.sourceFacesLeft) -1f else 1f
+                                                }
+                                        )
+                                    } else {
+                                        Text(
+                                            w.displayName(settings.language),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = w.accentColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (ammoSpec != null && !w.isMelee) {
+                                        Image(
+                                            bitmap = ammoSpec.bitmap,
+                                            contentDescription = w.ammoType,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(Modifier.width(3.dp))
+                                    }
+                                    Text(
+                                        text = ammoText,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = when {
+                                            lowAmmo -> CrimsonAlert
+                                            active -> CommandGold
+                                            else -> Color.White
+                                        },
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -1162,19 +1598,43 @@ fun CombatScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        Canvas(modifier = Modifier.size(width = 135.dp, height = 180.dp)) {
+                        Canvas(modifier = Modifier.size(width = 148.dp, height = 190.dp)) {
                             @Suppress("UNUSED_EXPRESSION")
                             frameTick
-                            val seqFrame = ((world.animTimer * 4f).toInt() % 4)
-                            drawSpriteFrameFeetAnchored(
-                                sheet = atlas.mnoSeq,
-                                frameIndex = seqFrame,
-                                feetX = size.width / 2f,
-                                feetY = size.height,
-                                targetHeightPx = size.height,
-                                facingRight = true,
-                                sourceFacesLeft = false
-                            )
+                            val previewScale = (size.height / 235f).coerceIn(0.5f, 1.8f)
+                            val pGroundY = size.height / previewScale * 0.90f
+                            val pX = size.width / previewScale * 0.45f
+                            val resultState = if (summary.outcome == "VICTORY") PlayerAnimState.VICTORY else PlayerAnimState.DEFEAT
+                            withTransform({
+                                scale(previewScale, previewScale, pivot = Offset.Zero)
+                            }) {
+                                drawPlayableCharacter(
+                                    atlas = atlas,
+                                    characterId = config.characterId,
+                                    animState = resultState,
+                                    animTimer = world.animTimer,
+                                    feetX = pX,
+                                    feetY = pGroundY,
+                                    vx = 0f,
+                                    vy = 0f,
+                                    facingRight = true,
+                                    onGround = true,
+                                    groundY = pGroundY,
+                                    dodgeTimer = 0f,
+                                    isFlying = false,
+                                    outfitId = config.outfitId
+                                )
+                                drawHeldTacticalWeapon(
+                                    weapon = world.activeWeapon,
+                                    weaponSkinId = config.weaponSkinId,
+                                    shoulderX = pX,
+                                    shoulderY = pGroundY - 99f,
+                                    aimAngle = -0.05f,
+                                    recoilOffset = 0f,
+                                    muzzleFlashActive = false,
+                                    atlas = atlas
+                                )
+                            }
                         }
 
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {

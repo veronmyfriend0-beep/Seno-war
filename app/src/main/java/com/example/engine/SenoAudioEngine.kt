@@ -81,6 +81,16 @@ class SenoAudioEngine {
         playToneBurst(durationMs = 320, startFreq = 320f, endFreq = 110f, noiseMix = 0.1f)
     }
 
+    fun playHurt() {
+        if (!sfxEnabled) return
+        playToneBurst(durationMs = 115, startFreq = 210f, endFreq = 95f, noiseMix = 0.35f)
+    }
+
+    fun playUiClick() {
+        if (!sfxEnabled) return
+        playToneBurst(durationMs = 35, startFreq = 760f, endFreq = 980f, noiseMix = 0.0f)
+    }
+
     fun release() {
         scope.cancel()
     }

@@ -86,7 +86,7 @@ fun DrawScope.drawDestructibleProp(prop: DestructibleProp) {
     }
 }
 
-fun DrawScope.drawTacticalEnemy(enemy: EnemyEntity) {
+fun DrawScope.drawTacticalEnemy(enemy: EnemyEntity, surfaceGroundY: Float = 800f) {
     if (!enemy.alive) return
     val isHit = enemy.hitFlashTimer > 0f
     val dir = if (enemy.facingRight) 1f else -1f
@@ -129,7 +129,7 @@ fun DrawScope.drawTacticalEnemy(enemy: EnemyEntity) {
         }
 
         EnemyKind.DRONE -> {
-            drawGroundShadow(enemy.x, 760f, 24f, 0.22f)
+            drawGroundShadow(enemy.x, surfaceGroundY, 24f, 0.22f)
             val cx = enemy.x
             val cy = enemy.y - 50f
             val rotorSpan = 24f + abs(sin(enemy.animTimer * 24f)) * 12f
@@ -295,6 +295,53 @@ fun DrawScope.drawUndergroundTunnelsAndLights(
     )
 }
 
+fun DrawScope.drawEnvironmentBackdrops(
+    mapId: String,
+    worldWidth: Float,
+    groundY: Float,
+    accentColor: Color
+) {
+    val step = 620f
+    var x = 180f
+    while (x < worldWidth - 180f) {
+        when (mapId) {
+            "desert_battlefield", "abandoned_base" -> {
+                // Tactical Watchtower & Armored Silhouette
+                drawLine(Color(0xFF1E293B).copy(alpha = 0.52f), Offset(x, groundY), Offset(x + 18f, groundY - 210f), strokeWidth = 7f)
+                drawLine(Color(0xFF1E293B).copy(alpha = 0.52f), Offset(x + 80f, groundY), Offset(x + 62f, groundY - 210f), strokeWidth = 7f)
+                drawLine(Color(0xFF334155).copy(alpha = 0.4f), Offset(x + 10f, groundY - 95f), Offset(x + 70f, groundY - 95f), strokeWidth = 5f)
+                drawRect(Color(0xFF1E293B).copy(alpha = 0.6f), Offset(x + 8f, groundY - 245f), Size(64f, 36f))
+                drawRect(accentColor.copy(alpha = 0.45f), Offset(x + 14f, groundY - 232f), Size(52f, 8f))
+                // Distant radar mast every 2nd tower
+                drawLine(Color(0xFF475569).copy(alpha = 0.45f), Offset(x + 280f, groundY), Offset(x + 280f, groundY - 120f), strokeWidth = 5f)
+                drawCircle(accentColor.copy(alpha = 0.35f), radius = 14f, center = Offset(x + 280f, groundY - 125f))
+            }
+            "dense_forest", "snow_zone" -> {
+                // Tall Pine Silhouettes
+                val treeCol = if (mapId == "snow_zone") Color(0xFF2B4C5E).copy(alpha = 0.48f) else Color(0xFF0D2818).copy(alpha = 0.55f)
+                drawRect(Color(0xFF3E2723).copy(alpha = 0.55f), Offset(x + 22f, groundY - 56f), Size(16f, 56f))
+                drawOval(treeCol, Offset(x - 16f, groundY - 180f), Size(92f, 130f))
+                if (mapId == "snow_zone") {
+                    drawOval(Color.White.copy(alpha = 0.3f), Offset(x - 4f, groundY - 182f), Size(68f, 32f))
+                }
+            }
+            "industrial_city", "underground_lab", "underground_bunker" -> {
+                // Industrial Fuel Silos & Pipes
+                drawRoundRect(Color(0xFF1E293B).copy(alpha = 0.52f), Offset(x, groundY - 190f), Size(74f, 190f), CornerRadius(14f, 14f))
+                drawRect(accentColor.copy(alpha = 0.35f), Offset(x + 8f, groundY - 140f), Size(58f, 12f))
+                drawRect(Color(0xFF334155).copy(alpha = 0.45f), Offset(x + 74f, groundY - 150f), Size(140f, 14f))
+            }
+            else -> {
+                // Castle / Dungeon / Volcanic Pillars & Brazier Glow
+                drawRect(Color(0xFF1A1625).copy(alpha = 0.55f), Offset(x, groundY - 230f), Size(52f, 230f))
+                drawRect(Color(0xFF2E263D).copy(alpha = 0.55f), Offset(x - 8f, groundY - 246f), Size(68f, 22f))
+                drawCircle(accentColor.copy(alpha = 0.4f), radius = 12f, center = Offset(x + 26f, groundY - 160f))
+            }
+        }
+        x += step
+    }
+}
+
 fun DrawScope.drawTacticalLootPickup(
     atlas: SpriteAtlas,
     loot: LootPickup,
@@ -327,29 +374,96 @@ fun DrawScope.drawTacticalLootPickup(
             dstOffset = androidx.compose.ui.unit.IntOffset((loot.x - 18f).toInt(), (bobY - 18f).toInt()),
             dstSize = androidx.compose.ui.unit.IntSize(36, 36)
         )
-        LootType.HEART -> drawImage(
-            atlas.heart.bitmap,
-            dstOffset = androidx.compose.ui.unit.IntOffset((loot.x - 20f).toInt(), (bobY - 18f).toInt()),
-            dstSize = androidx.compose.ui.unit.IntSize(40, 34)
-        )
+        LootType.HEART -> {
+            val medSpec = atlas.medkitBox ?: atlas.heart
+            val aspect = medSpec.width.toFloat() / medSpec.height.coerceAtLeast(1).toFloat()
+            val h = 34f
+            val w = (h * aspect).coerceIn(30f, 52f)
+            drawImage(
+                medSpec.bitmap,
+                dstOffset = androidx.compose.ui.unit.IntOffset((loot.x - w / 2f).toInt(), (bobY - h / 2f).toInt()),
+                dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt())
+            )
+        }
         LootType.ARMOR -> {
-            drawCircle(CyberCyan, radius = 16f, center = Offset(loot.x, bobY))
-            drawCircle(Color.White.copy(alpha = 0.85f), radius = 16f, center = Offset(loot.x, bobY), style = Stroke(width = 2.5f))
+            val helmetSpec = atlas.helmetCrimson
+            if (helmetSpec != null) {
+                val aspect = helmetSpec.width.toFloat() / helmetSpec.height.coerceAtLeast(1).toFloat()
+                val h = 38f
+                val w = h * aspect
+                drawImage(
+                    helmetSpec.bitmap,
+                    dstOffset = androidx.compose.ui.unit.IntOffset((loot.x - w / 2f).toInt(), (bobY - h / 2f).toInt()),
+                    dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt())
+                )
+            } else {
+                drawCircle(CyberCyan, radius = 16f, center = Offset(loot.x, bobY))
+                drawCircle(Color.White.copy(alpha = 0.85f), radius = 16f, center = Offset(loot.x, bobY), style = Stroke(width = 2.5f))
+            }
         }
         LootType.ENERGY_DRINK -> {
-            drawRoundRect(
-                color = Color(0xFF0E7490),
-                topLeft = Offset(loot.x - 10f, bobY - 16f),
-                size = Size(20f, 32f),
-                cornerRadius = CornerRadius(5f, 5f)
-            )
-            drawRect(CyberCyan, Offset(loot.x - 10f, bobY - 4f), Size(20f, 9f))
-            drawRect(CommandGold, Offset(loot.x - 7f, bobY - 18f), Size(14f, 4f))
+            val fuelSpec = atlas.fuelCan
+            if (fuelSpec != null) {
+                val aspect = fuelSpec.width.toFloat() / fuelSpec.height.coerceAtLeast(1).toFloat()
+                val h = 36f
+                val w = h * aspect
+                drawImage(
+                    fuelSpec.bitmap,
+                    dstOffset = androidx.compose.ui.unit.IntOffset((loot.x - w / 2f).toInt(), (bobY - h / 2f).toInt()),
+                    dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt())
+                )
+            } else {
+                drawRoundRect(
+                    color = Color(0xFF0E7490),
+                    topLeft = Offset(loot.x - 10f, bobY - 16f),
+                    size = Size(20f, 32f),
+                    cornerRadius = CornerRadius(5f, 5f)
+                )
+                drawRect(CyberCyan, Offset(loot.x - 10f, bobY - 4f), Size(20f, 9f))
+                drawRect(CommandGold, Offset(loot.x - 7f, bobY - 18f), Size(14f, 4f))
+            }
         }
-        LootType.AMMO -> drawRect(CommandGold, Offset(loot.x - 14f, bobY - 10f), Size(28f, 20f))
+        LootType.AMMO -> {
+            val ammoSpec = atlas.ammoSprite(loot.ammoBoxKey ?: "ammo_556")
+            if (ammoSpec != null) {
+                val aspect = ammoSpec.width.toFloat() / ammoSpec.height.coerceAtLeast(1).toFloat()
+                val h = 32f
+                val w = (h * aspect).coerceIn(28f, 64f)
+                drawImage(
+                    ammoSpec.bitmap,
+                    dstOffset = androidx.compose.ui.unit.IntOffset((loot.x - w / 2f).toInt(), (bobY - h / 2f).toInt()),
+                    dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt())
+                )
+            } else {
+                drawRect(CommandGold, Offset(loot.x - 14f, bobY - 10f), Size(28f, 20f))
+            }
+        }
         LootType.WEAPON -> {
             val w = GameCatalog.weaponById(loot.weaponId)
-            drawRoundRect(w.accentColor, Offset(loot.x - 22f, bobY - 8f), Size(44f, 16f), CornerRadius(4f, 4f))
+            val wpnSpec = atlas.weaponSprite(w.id)
+            if (wpnSpec != null) {
+                val targetW = when (w.category) {
+                    WeaponCategory.SNIPER, WeaponCategory.LMG -> 74f
+                    WeaponCategory.PISTOL -> 44f
+                    else -> 62f
+                }
+                val aspect = wpnSpec.height.toFloat() / wpnSpec.width.coerceAtLeast(1).toFloat()
+                val targetH = (targetW * aspect).coerceIn(18f, 36f)
+                withTransform({
+                    translate(left = loot.x, top = bobY)
+                    if (w.sourceFacesLeft) {
+                        scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+                    }
+                }) {
+                    drawImage(
+                        wpnSpec.bitmap,
+                        dstOffset = androidx.compose.ui.unit.IntOffset((-targetW / 2f).toInt(), (-targetH / 2f).toInt()),
+                        dstSize = androidx.compose.ui.unit.IntSize(targetW.toInt(), targetH.toInt())
+                    )
+                }
+            } else {
+                drawRoundRect(w.accentColor, Offset(loot.x - 22f, bobY - 8f), Size(44f, 16f), CornerRadius(4f, 4f))
+            }
         }
     }
 }
@@ -369,7 +483,8 @@ fun DrawScope.drawPlayableCharacter(
     dodgeTimer: Float,
     isFlying: Boolean = false,
     alpha: Float = 1f,
-    colorFilter: ColorFilter? = null
+    colorFilter: ColorFilter? = null,
+    outfitId: String = ""
 ) {
     // Grounded elliptical shadow scaling with altitude
     val altitude = (groundY - feetY).coerceAtLeast(0f)
@@ -410,15 +525,23 @@ fun DrawScope.drawPlayableCharacter(
         )
     }
 
-    // Smooth 360° roll rotation when dodging
-    val rollDeg = if (dodgeTimer > 0f) {
-        val progress = 1f - (dodgeTimer / 0.30f).coerceIn(0f, 1f)
-        (if (facingRight) 360f else -360f) * progress
-    } else 0f
+    // Smooth 360° roll rotation when dodging or recoil flinch when HURT
+    val rollDeg = when {
+        dodgeTimer > 0f -> {
+            val progress = 1f - (dodgeTimer / 0.30f).coerceIn(0f, 1f)
+            (if (facingRight) 360f else -360f) * progress
+        }
+        animState == PlayerAnimState.HURT -> if (facingRight) -11f else 11f
+        else -> 0f
+    }
+
+    val effectiveFilter = if (animState == PlayerAnimState.HURT && colorFilter == null) {
+        ColorFilter.tint(Color(0x55FF3B30), androidx.compose.ui.graphics.BlendMode.SrcAtop)
+    } else colorFilter
 
     if (characterId == CharacterId.SEDO) {
         val (sheet, frameIdx) = when (animState) {
-            PlayerAnimState.IDLE, PlayerAnimState.VICTORY, PlayerAnimState.DEFEAT ->
+            PlayerAnimState.IDLE, PlayerAnimState.VICTORY, PlayerAnimState.DEFEAT, PlayerAnimState.HURT ->
                 atlas.sIdle to (animTimer * 5f).toInt()
             PlayerAnimState.RUN, PlayerAnimState.SPRINT, PlayerAnimState.DODGE_ROLL, PlayerAnimState.MELEE ->
                 atlas.sRun to (animTimer * max(8f, abs(vx) / 19f)).toInt()
@@ -445,13 +568,12 @@ fun DrawScope.drawPlayableCharacter(
             sourceFacesLeft = false,
             alpha = alpha,
             rotationDeg = rollDeg,
-            colorFilter = colorFilter
+            colorFilter = effectiveFilter
         )
     } else {
         // MNO: m0 & m1 source images face LEFT -> sourceFacesLeft = true so facingRight flips accurately!
-        // Only use clean side-profile frames (0, 1) during RUN/SPRINT so she doesn't snap front-facing mid-stride.
         val (sheet, frameIdx, sourceLeft) = when (animState) {
-            PlayerAnimState.IDLE -> Triple(atlas.m0, (animTimer * 4f).toInt(), true)
+            PlayerAnimState.IDLE, PlayerAnimState.HURT -> Triple(atlas.m0, (animTimer * 4f).toInt(), true)
             PlayerAnimState.RUN, PlayerAnimState.SPRINT, PlayerAnimState.DODGE_ROLL, PlayerAnimState.MELEE ->
                 Triple(atlas.m1, ((animTimer * 8f).toInt() % 2), true)
             PlayerAnimState.JUMP, PlayerAnimState.FALL -> Triple(atlas.m1, 1, true)
@@ -478,8 +600,197 @@ fun DrawScope.drawPlayableCharacter(
             alpha = alpha,
             scaleYFactor = scaleY,
             rotationDeg = if (rollDeg != 0f) rollDeg else strideTilt,
-            colorFilter = colorFilter
+            colorFilter = effectiveFilter
         )
+    }
+
+    // Synchronized custom outfit overlay rendered accurately on both local & remote characters
+    if (outfitId.isNotBlank() && dodgeTimer <= 0f) {
+        drawOutfitVisualLayer(
+            outfitId = outfitId,
+            characterId = characterId,
+            animState = animState,
+            feetX = feetX,
+            feetY = feetY,
+            facingRight = facingRight,
+            alpha = alpha
+        )
+    }
+}
+
+private fun DrawScope.drawOutfitVisualLayer(
+    outfitId: String,
+    characterId: CharacterId,
+    animState: PlayerAnimState,
+    feetX: Float,
+    feetY: Float,
+    facingRight: Boolean,
+    alpha: Float
+) {
+    if (animState == PlayerAnimState.CRAWL) return
+    val stanceScaleY = if (animState == PlayerAnimState.CROUCH) 0.74f else 1f
+    val charScale = if (characterId == CharacterId.MNO) 0.90f else 1f
+    val torsoW = 42f * charScale
+    val torsoH = 44f * stanceScaleY * charScale
+    val torsoTopY = feetY - 106f * stanceScaleY * charScale
+    val dir = if (facingRight) 1f else -1f
+
+    when (outfitId) {
+        "sedo_crimson_ops", "mno_crimson_ops" -> {
+            // Red Military Uniform: Crimson armored tunic + Gold shoulder chevrons + Tactical belt + Red beret accent
+            drawRoundRect(
+                color = Color(0xFFB91C1C).copy(alpha = 0.86f * alpha),
+                topLeft = Offset(feetX - torsoW / 2f, torsoTopY),
+                size = Size(torsoW, torsoH),
+                cornerRadius = CornerRadius(7f, 7f)
+            )
+            // Gold chest chevron & collar trim
+            drawRect(
+                color = CommandGold.copy(alpha = 0.95f * alpha),
+                topLeft = Offset(feetX - torsoW * 0.42f, torsoTopY + 5f),
+                size = Size(torsoW * 0.84f, 5f)
+            )
+            drawRect(
+                color = Color(0xFF1F2937).copy(alpha = 0.9f * alpha),
+                topLeft = Offset(feetX - torsoW / 2f, torsoTopY + torsoH - 8f),
+                size = Size(torsoW, 7f)
+            )
+            drawRect(
+                color = CommandGold.copy(alpha = 0.95f * alpha),
+                topLeft = Offset(feetX - 5f, torsoTopY + torsoH - 8f),
+                size = Size(10f, 7f)
+            )
+            // Crimson military cap / beret emblem
+            val hatY = feetY - 156f * stanceScaleY * charScale
+            drawRoundRect(
+                color = Color(0xFFDC2626).copy(alpha = 0.88f * alpha),
+                topLeft = Offset(feetX - 18f * charScale, hatY),
+                size = Size(36f * charScale, 10f),
+                cornerRadius = CornerRadius(4f, 4f)
+            )
+            drawCircle(CommandGold.copy(alpha = alpha), radius = 3.5f, center = Offset(feetX + dir * 7f, hatY + 5f))
+        }
+
+        "outfit_red_shirt" -> {
+            // Crisp Red Combat Shirt with collar & button placket
+            drawRoundRect(
+                color = Color(0xFFEF4444).copy(alpha = 0.88f * alpha),
+                topLeft = Offset(feetX - torsoW / 2f, torsoTopY),
+                size = Size(torsoW, torsoH),
+                cornerRadius = CornerRadius(7f, 7f)
+            )
+            drawRect(
+                color = Color(0xFF991B1B).copy(alpha = 0.85f * alpha),
+                topLeft = Offset(feetX - 3f + dir * 2f, torsoTopY + 2f),
+                size = Size(6f, torsoH - 4f)
+            )
+            // Pocket flaps
+            drawRect(
+                color = Color(0xFFFCA5A5).copy(alpha = 0.85f * alpha),
+                topLeft = Offset(feetX - torsoW * 0.36f, torsoTopY + 11f),
+                size = Size(10f, 5f)
+            )
+            drawRect(
+                color = Color(0xFFFCA5A5).copy(alpha = 0.85f * alpha),
+                topLeft = Offset(feetX + torsoW * 0.14f, torsoTopY + 11f),
+                size = Size(10f, 5f)
+            )
+        }
+
+        "outfit_red_pajama" -> {
+            // Matching Red Pajama Set: Crimson pajama shirt + coordinated striped red pajama pants
+            val pantsTopY = torsoTopY + torsoH - 2f
+            val pantsH = (feetY - pantsTopY - 8f).coerceAtLeast(18f)
+            drawRoundRect(
+                color = Color(0xFFE11D48).copy(alpha = 0.86f * alpha),
+                topLeft = Offset(feetX - torsoW * 0.44f, pantsTopY),
+                size = Size(torsoW * 0.88f, pantsH),
+                cornerRadius = CornerRadius(5f, 5f)
+            )
+            // Cozy vertical white pajama stripes on trousers
+            drawRect(
+                color = Color.White.copy(alpha = 0.55f * alpha),
+                topLeft = Offset(feetX - torsoW * 0.25f, pantsTopY + 3f),
+                size = Size(3f, pantsH - 6f)
+            )
+            drawRect(
+                color = Color.White.copy(alpha = 0.55f * alpha),
+                topLeft = Offset(feetX + torsoW * 0.18f, pantsTopY + 3f),
+                size = Size(3f, pantsH - 6f)
+            )
+            // Matching Red Pajama Shirt top
+            drawRoundRect(
+                color = Color(0xFFDC2626).copy(alpha = 0.88f * alpha),
+                topLeft = Offset(feetX - torsoW / 2f, torsoTopY),
+                size = Size(torsoW, torsoH),
+                cornerRadius = CornerRadius(7f, 7f)
+            )
+            // Crisp white piping collar & buttons
+            drawRect(
+                color = Color.White.copy(alpha = 0.82f * alpha),
+                topLeft = Offset(feetX - torsoW * 0.38f, torsoTopY),
+                size = Size(torsoW * 0.76f, 4f)
+            )
+            drawCircle(Color.White.copy(alpha = 0.9f * alpha), radius = 2.5f, center = Offset(feetX + dir * 2f, torsoTopY + 14f))
+            drawCircle(Color.White.copy(alpha = 0.9f * alpha), radius = 2.5f, center = Offset(feetX + dir * 2f, torsoTopY + 26f))
+        }
+
+        "sedo_stealth_black" -> {
+            drawRoundRect(
+                color = Color(0xFF111827).copy(alpha = 0.82f * alpha),
+                topLeft = Offset(feetX - torsoW / 2f, torsoTopY),
+                size = Size(torsoW, torsoH),
+                cornerRadius = CornerRadius(7f, 7f)
+            )
+            drawRect(
+                color = CyberCyan.copy(alpha = 0.72f * alpha),
+                topLeft = Offset(feetX - torsoW * 0.35f, torsoTopY + 10f),
+                size = Size(torsoW * 0.70f, 4f)
+            )
+        }
+
+        "sedo_arctic_wolf", "mno_cyber_valkyrie" -> {
+            val accent = CyberCyan.copy(alpha = 0.85f * alpha)
+            drawRoundRect(
+                color = Color(0xFFE0F2FE).copy(alpha = 0.65f * alpha),
+                topLeft = Offset(feetX - torsoW / 2f, torsoTopY),
+                size = Size(torsoW, torsoH),
+                cornerRadius = CornerRadius(7f, 7f)
+            )
+            drawRoundRect(
+                color = accent,
+                topLeft = Offset(feetX - torsoW / 2f, torsoTopY),
+                size = Size(torsoW, torsoH),
+                cornerRadius = CornerRadius(7f, 7f),
+                style = Stroke(width = 3f)
+            )
+        }
+
+        "sedo_crimson_guard", "mno_royal_ivory" -> {
+            val plateCol = if (outfitId == "sedo_crimson_guard") CrimsonAlert else CommandGold
+            drawRoundRect(
+                color = plateCol.copy(alpha = 0.65f * alpha),
+                topLeft = Offset(feetX - torsoW / 2f, torsoTopY),
+                size = Size(torsoW, torsoH),
+                cornerRadius = CornerRadius(7f, 7f)
+            )
+            drawRoundRect(
+                color = CommandGold.copy(alpha = 0.92f * alpha),
+                topLeft = Offset(feetX - torsoW / 2f, torsoTopY),
+                size = Size(torsoW, torsoH),
+                cornerRadius = CornerRadius(7f, 7f),
+                style = Stroke(width = 3.2f)
+            )
+        }
+
+        "mno_emerald_sage" -> {
+            drawRoundRect(
+                color = SquadEmerald.copy(alpha = 0.62f * alpha),
+                topLeft = Offset(feetX - torsoW / 2f, torsoTopY),
+                size = Size(torsoW, torsoH),
+                cornerRadius = CornerRadius(7f, 7f)
+            )
+        }
     }
 }
 
@@ -490,7 +801,8 @@ fun DrawScope.drawHeldTacticalWeapon(
     shoulderY: Float,
     aimAngle: Float,
     recoilOffset: Float,
-    muzzleFlashActive: Boolean
+    muzzleFlashActive: Boolean,
+    atlas: SpriteAtlas? = null
 ) {
     val skinAccent = when (weaponSkinId) {
         "obsidian_carbon" -> Color(0xFF64748B)
@@ -501,6 +813,7 @@ fun DrawScope.drawHeldTacticalWeapon(
     val aimDeg = aimAngle * 180f / PI.toFloat()
     val facingLeft = cos(aimAngle) < 0f
     val pivot = Offset(shoulderX, shoulderY)
+    val wpnSpec = atlas?.weaponSprite(weapon.id)
 
     withTransform({
         rotate(degrees = aimDeg, pivot = pivot)
@@ -508,8 +821,40 @@ fun DrawScope.drawHeldTacticalWeapon(
             scale(scaleX = 1f, scaleY = -1f, pivot = pivot)
         }
     }) {
-        val startX = shoulderX - 6f - recoilOffset
-        if (weapon.isMelee) {
+        val startX = shoulderX - 10f - recoilOffset
+        if (wpnSpec != null) {
+            val drawW = when (weapon.category) {
+                WeaponCategory.SNIPER, WeaponCategory.LMG -> 90f
+                WeaponCategory.ASSAULT_RIFLE, WeaponCategory.SHOTGUN -> 78f
+                WeaponCategory.SMG, WeaponCategory.EXPLOSIVE -> 64f
+                WeaponCategory.MELEE -> 56f
+                WeaponCategory.PISTOL -> 42f
+            }
+            val aspect = wpnSpec.height.toFloat() / wpnSpec.width.coerceAtLeast(1).toFloat()
+            val drawH = (drawW * aspect).coerceIn(18f, 40f)
+            val tintFilter = if (weaponSkinId != "desert_gold") {
+                ColorFilter.tint(skinAccent.copy(alpha = 0.22f), androidx.compose.ui.graphics.BlendMode.SrcAtop)
+            } else null
+
+            withTransform({
+                if (weapon.sourceFacesLeft) {
+                    scale(scaleX = -1f, scaleY = 1f, pivot = Offset(startX + drawW * 0.45f, shoulderY))
+                }
+            }) {
+                drawImage(
+                    image = wpnSpec.bitmap,
+                    dstOffset = androidx.compose.ui.unit.IntOffset(startX.toInt(), (shoulderY - drawH * 0.55f).toInt()),
+                    dstSize = androidx.compose.ui.unit.IntSize(drawW.toInt(), drawH.toInt()),
+                    colorFilter = tintFilter
+                )
+            }
+
+            if (muzzleFlashActive && !weapon.isMelee) {
+                val mx = startX + drawW + 4f
+                drawCircle(Color(0xFFFFF3B0), radius = 15f, center = Offset(mx, shoulderY - 2f))
+                drawCircle(CommandGold, radius = 8f, center = Offset(mx + 8f, shoulderY - 2f))
+            }
+        } else if (weapon.isMelee) {
             drawRect(Color(0xFF1E293B), Offset(startX, shoulderY - 4f), Size(20f, 8f))
             drawRect(skinAccent, Offset(startX + 20f, shoulderY - 5f), Size(38f, 10f))
         } else {
@@ -519,13 +864,10 @@ fun DrawScope.drawHeldTacticalWeapon(
                 WeaponCategory.PISTOL -> 36f
                 else -> 58f
             }
-            // Receiver & Barrel scaled for 1.5x operative
             drawRect(Color(0xFF111827), Offset(startX, shoulderY - 6.5f), Size(len * 0.58f, 13f))
             drawRect(skinAccent, Offset(startX + 6f, shoulderY - 4f), Size(len * 0.45f, 5.5f))
             drawRect(Color(0xFF64748B), Offset(startX + len * 0.58f, shoulderY - 4f), Size(len * 0.42f, 6.5f))
-            // Magazine
             drawRect(Color(0xFF334155), Offset(startX + 22f, shoulderY + 5f), Size(8f, 13f))
-            // Scope / Red-Dot
             if (weapon.category == WeaponCategory.SNIPER || weapon.category == WeaponCategory.ASSAULT_RIFLE) {
                 drawRect(Color(0xFF0F172A), Offset(startX + 16f, shoulderY - 13f), Size(18f, 6.5f))
                 drawCircle(CyberCyan, radius = 2.4f, center = Offset(startX + 33f, shoulderY - 10f))

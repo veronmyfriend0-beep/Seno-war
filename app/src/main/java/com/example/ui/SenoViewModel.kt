@@ -6,9 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.ControlHandedness
 import com.example.data.GameSettings
 import com.example.data.GraphicsQuality
+import com.example.data.NetworkPresenceMonitor
 import com.example.data.SenoRepository
 import com.example.data.SettingsRepository
 import com.example.engine.MatchSummary
+import com.example.engine.SenoVoiceEngine
 import com.example.i18n.AppLanguage
 import com.example.model.CharacterId
 import com.example.model.FriendEntry
@@ -19,21 +21,27 @@ import com.example.model.LeaderboardEntry
 import com.example.model.MatchHistoryRecord
 import com.example.model.MissionProgress
 import com.example.model.MultiplayerRoom
+import com.example.model.PresenceEntry
 import com.example.model.RoomEvent
 import com.example.model.RoomMessage
 import com.example.model.RoomPlayer
+import com.example.model.RoomVoicePacket
 import com.example.model.StoreItem
 import com.example.model.StoreTransaction
 import com.example.model.UserProfile
+import com.example.model.WeaponDef
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -52,6 +60,7 @@ data class ActiveMatchConfig(
     val characterId: CharacterId,
     val outfitId: String,
     val weaponSkinId: String,
+    val equippedWeapons: List<String> = GameCatalog.starterWeapons,
     val dungeonStage: Int? = null,
     val isFiringRange: Boolean = false,
     val isOnlineRoom: Boolean = false,
@@ -63,7 +72,8 @@ class SenoViewModel(
     private val repository: SenoRepository,
     private val settingsRepo: SettingsRepository,
     val currentUserId: String,
-    private val displayName: String?
+    private val displayName: String?,
+    private val networkMonitor: NetworkPresenceMonitor? = null
 ) : ViewModel() {
 
     private val _selectedMode = MutableStateFlow(GameModeId.DUNGEON_COOP)
@@ -84,6 +94,29 @@ class SenoViewModel(
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage = _toastMessage.asStateFlow()
 
+    private val _connectionLostNotice = MutableStateFlow(false)
+    val connectionLostNotice = _connectionLostNotice.asStateFlow()
+
+    private val _micMuted = MutableStateFlow(true)
+    val micMuted = _micMuted.asStateFlow()
+
+    private val _speakerMuted = MutableStateFlow(false)
+    val speakerMuted = _speakerMuted.asStateFlow()
+
+    private val _localSpeaking = MutableStateFlow(false)
+
+    private val _mutedSpeakerUids = MutableStateFlow<Set<String>>(emptySet())
+    val mutedSpeakerUids = _mutedSpeakerUids.asStateFlow()
+
+    private val _blockedForListenerUids = MutableStateFlow<Set<String>>(emptySet())
+    val blockedForListenerUids = _blockedForListenerUids.asStateFlow()
+
+    private val _isForeground = MutableStateFlow(true)
+    private val _fallbackNetwork = MutableStateFlow(true)
+
+    val isNetworkConnected: StateFlow<Boolean> =
+        networkMonitor?.isNetworkConnected ?: _fallbackNetwork.asStateFlow()
+
     val settings: StateFlow<GameSettings> = settingsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), GameSettings())
 
@@ -91,6 +124,10 @@ class SenoViewModel(
         repository.observeUserProfile(currentUserId),
         "Failed to load profile"
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val presenceMap: StateFlow<Map<String, PresenceEntry>> = repository.observePresenceMap()
+        .catch { emit(emptyMap()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
 
     val matchHistory: StateFlow<List<MatchHistoryRecord>> = repository.observeMatchHistory(currentUserId)
         .catch { emit(emptyList()) }
@@ -140,11 +177,97 @@ class SenoViewModel(
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val roomVoicePackets: StateFlow<List<RoomVoicePacket>> = _activeRoomId
+        .flatMapLatest { rid -> if (rid == null) flowOf(emptyList()) else repository.observeRoomVoice(rid) }
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val speakingUids: StateFlow<Set<String>> = combine(
+        roomVoicePackets,
+        _micMuted,
+        _localSpeaking
+    ) { packets, micMutedNow, localSpk ->
+        val active = packets.filter {
+            it.speakerUid != currentUserId &&
+                it.speaking &&
+                !it.micMuted &&
+                currentUserId !in it.blockedListenerUids
+        }.map { it.speakerUid }.toMutableSet()
+        if (!micMutedNow && localSpk) {
+            active += currentUserId
+        }
+        active
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptySet())
+
+    private val voiceEngine = SenoVoiceEngine(currentUserId) { speaking, audioB64, seq ->
+        val roomId = _activeRoomId.value ?: return@SenoVoiceEngine
+        if (_micMuted.value || !_isForeground.value) {
+            _localSpeaking.value = false
+            return@SenoVoiceEngine
+        }
+        val otherPlayerUids = roomPlayers.value.map { it.playerUid }.filter { it != currentUserId }
+        val blockedSet = _blockedForListenerUids.value
+        val everyoneBlocked = otherPlayerUids.isNotEmpty() && otherPlayerUids.all { it in blockedSet }
+        val effectiveSpeaking = speaking && !everyoneBlocked
+        val effectiveAudio = if (effectiveSpeaking) audioB64 else ""
+        _localSpeaking.value = effectiveSpeaking
+        val profile = (profileState.value as? UiState.Success)?.data
+        val callsign = profile?.callsign ?: displayName ?: "SEDO_Ops"
+        val team = roomPlayers.value.firstOrNull { it.playerUid == currentUserId }?.team ?: "SOLO"
+        viewModelScope.launch {
+            repository.publishVoicePacket(
+                roomId = roomId,
+                callsign = callsign,
+                team = team,
+                speaking = effectiveSpeaking,
+                micMuted = false,
+                seq = seq,
+                audioB64 = effectiveAudio,
+                blockedListenerUids = blockedSet.toList()
+            )
+        }
+    }
+
+    private data class PendingPlayerSync(
+        val roomId: String,
+        val outfitId: String,
+        val weaponSkinId: String,
+        val x: Double,
+        val y: Double,
+        val vx: Double,
+        val vy: Double,
+        val aimAngle: Double,
+        val animState: String,
+        val facingRight: Boolean,
+        val hp: Long,
+        val armor: Long,
+        val weaponId: String,
+        val kills: Long,
+        val deaths: Long,
+        val alive: Boolean
+    )
+
     private var syncJob: kotlinx.coroutines.Job? = null
+    private var pendingPlayerSync: PendingPlayerSync? = null
+    private var lastSentPlayerSync: PendingPlayerSync? = null
+    private var lastSentSyncTimeMs: Long = 0L
     private var lastObservedRoomId: String? = null
 
     init {
+        viewModelScope.launch {
+            runCatching {
+                val initialSettings = settingsRepo.settingsFlow.first()
+                enumValues<GameModeId>().firstOrNull { it.wireKey == initialSettings.preferredMode }?.let {
+                    _selectedMode.value = it
+                }
+                if (GameCatalog.maps.any { it.id == initialSettings.preferredMapId }) {
+                    _selectedMapId.value = initialSettings.preferredMapId
+                }
+            }
+        }
         retryProfileSetup()
+
+        // Monitor room membership & host closing
         viewModelScope.launch {
             currentRoom.collect { room ->
                 val activeId = _activeRoomId.value
@@ -164,6 +287,162 @@ class SenoViewModel(
                 }
             }
         }
+
+        // Sync genuine online/offline presence whenever connectivity, foreground, profile, or match status changes
+        viewModelScope.launch {
+            combine(
+                isNetworkConnected,
+                _isForeground,
+                _activeMatch,
+                profileState
+            ) { connected, fg, match, pState ->
+                val profile = (pState as? UiState.Success)?.data
+                val callsign = profile?.callsign ?: displayName ?: "SEDO_Ops"
+                val status = when {
+                    !connected || !fg -> "OFFLINE"
+                    match?.isOnlineRoom == true -> "IN_MATCH"
+                    else -> "ONLINE"
+                }
+                Triple(connected && fg, callsign, status)
+            }.collect { (online, callsign, status) ->
+                if (!isNetworkConnected.value && (_activeRoomId.value != null || _activeMatch.value?.isOnlineRoom == true)) {
+                    _connectionLostNotice.value = true
+                }
+                if (online) {
+                    repository.updatePresence(currentUserId, callsign, true, status)
+                } else if (isNetworkConnected.value) {
+                    // App moved to background while internet still works -> mark OFFLINE on Firestore
+                    repository.updatePresence(currentUserId, callsign, false, "OFFLINE")
+                }
+            }
+        }
+
+        // Reset & synchronize voice playback/capture lifecycle with active room and app foreground
+        viewModelScope.launch {
+            _activeRoomId.collect { rid ->
+                if (rid == null) {
+                    _micMuted.value = true
+                    _localSpeaking.value = false
+                    _mutedSpeakerUids.value = emptySet()
+                    _blockedForListenerUids.value = emptySet()
+                    voiceEngine.stopMicrophoneCapture()
+                    voiceEngine.resetPlaybackHistory()
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            combine(
+                roomVoicePackets,
+                _mutedSpeakerUids,
+                _speakerMuted,
+                _activeRoomId,
+                _isForeground
+            ) { packets, mutedSpeakers, speakerOff, rid, fg ->
+                Triple(packets, mutedSpeakers, !speakerOff && rid != null && fg)
+            }.collect { (packets, mutedSpeakers, shouldPlay) ->
+                if (shouldPlay) {
+                    voiceEngine.playIncomingPackets(packets, mutedSpeakers)
+                }
+            }
+        }
+
+        // Periodic presence heartbeat (every 20s) while online and foregrounded
+        viewModelScope.launch {
+            while (true) {
+                delay(20_000L)
+                if (isNetworkConnected.value && _isForeground.value) {
+                    val profile = (profileState.value as? UiState.Success)?.data
+                    val callsign = profile?.callsign ?: displayName ?: "SEDO_Ops"
+                    val status = if (_activeMatch.value?.isOnlineRoom == true) "IN_MATCH" else "ONLINE"
+                    repository.updatePresence(currentUserId, callsign, true, status)
+                }
+            }
+        }
+    }
+
+    fun onAppForegroundChanged(foreground: Boolean) {
+        _isForeground.value = foreground
+        if (!foreground) {
+            _localSpeaking.value = false
+            voiceEngine.stopMicrophoneCapture()
+            voiceEngine.setSpeakerMuted(true)
+        } else {
+            voiceEngine.setSpeakerMuted(_speakerMuted.value)
+            if (!_micMuted.value && _activeRoomId.value != null) {
+                voiceEngine.startMicrophoneCapture()
+            }
+        }
+    }
+
+    fun setMicEnabled(enabled: Boolean, profile: UserProfile?) {
+        val roomId = _activeRoomId.value
+        val muted = !enabled || roomId == null
+        _micMuted.value = muted
+        _localSpeaking.value = false
+        if (muted) {
+            voiceEngine.stopMicrophoneCapture()
+        } else {
+            voiceEngine.startMicrophoneCapture()
+        }
+        if (roomId != null) {
+            val callsign = profile?.callsign ?: displayName ?: "SEDO_Ops"
+            val team = roomPlayers.value.firstOrNull { it.playerUid == currentUserId }?.team ?: "SOLO"
+            viewModelScope.launch {
+                repository.publishVoicePacket(
+                    roomId = roomId,
+                    callsign = callsign,
+                    team = team,
+                    speaking = false,
+                    micMuted = muted,
+                    seq = System.currentTimeMillis() and 0xFFFFFFL,
+                    audioB64 = "",
+                    blockedListenerUids = _blockedForListenerUids.value.toList()
+                )
+            }
+        }
+    }
+
+    fun toggleSpeakerMute() {
+        val nextMuted = !_speakerMuted.value
+        _speakerMuted.value = nextMuted
+        voiceEngine.setSpeakerMuted(nextMuted)
+    }
+
+    fun toggleMuteIncomingPlayer(targetUid: String) {
+        val current = _mutedSpeakerUids.value
+        _mutedSpeakerUids.value = if (targetUid in current) current - targetUid else current + targetUid
+    }
+
+    fun toggleBlockOutgoingToPlayer(targetUid: String, profile: UserProfile?) {
+        val current = _blockedForListenerUids.value
+        val updated = if (targetUid in current) current - targetUid else current + targetUid
+        _blockedForListenerUids.value = updated
+        val roomId = _activeRoomId.value ?: return
+        val callsign = profile?.callsign ?: displayName ?: "SEDO_Ops"
+        val team = roomPlayers.value.firstOrNull { it.playerUid == currentUserId }?.team ?: "SOLO"
+        viewModelScope.launch {
+            repository.publishVoicePacket(
+                roomId = roomId,
+                callsign = callsign,
+                team = team,
+                speaking = false,
+                micMuted = _micMuted.value,
+                seq = System.currentTimeMillis() and 0xFFFFFFL,
+                audioB64 = "",
+                blockedListenerUids = updated.toList()
+            )
+        }
+    }
+
+    fun dismissConnectionNotice() {
+        _connectionLostNotice.value = false
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        voiceEngine.release()
+        networkMonitor?.release()
     }
 
     fun retryProfileSetup() {
@@ -211,9 +490,9 @@ class SenoViewModel(
         _selectedMapId.value = GameCatalog.stageByNumber(_selectedDungeonStage.value).mapId
     }
 
-    fun selectCharacter(characterId: CharacterId) {
+    fun selectCharacter(characterId: CharacterId, profile: UserProfile? = null) {
         viewModelScope.launch {
-            repository.selectCharacter(currentUserId, characterId.name).onFailure {
+            repository.selectCharacter(currentUserId, characterId.name, profile).onFailure {
                 _toastMessage.value = it.localizedMessage
             }
         }
@@ -243,6 +522,49 @@ class SenoViewModel(
         viewModelScope.launch {
             repository.purchaseOrEquipStoreItem(currentUserId, profile, item).onSuccess {
                 _toastMessage.value = item.nameEn
+            }.onFailure {
+                _toastMessage.value = it.localizedMessage
+            }
+        }
+    }
+
+    fun equipOwnedCosmetic(profile: UserProfile, item: StoreItem) {
+        viewModelScope.launch {
+            repository.equipOwnedCosmetic(currentUserId, profile, item).onSuccess {
+                _toastMessage.value = item.nameEn
+            }.onFailure {
+                _toastMessage.value = it.localizedMessage
+            }
+        }
+    }
+
+    fun purchaseOrEquipWeapon(profile: UserProfile, weapon: WeaponDef) {
+        viewModelScope.launch {
+            repository.purchaseOrEquipWeapon(currentUserId, profile, weapon).onSuccess {
+                _toastMessage.value = weapon.nameEn
+            }.onFailure {
+                _toastMessage.value = it.localizedMessage
+            }
+        }
+    }
+
+    fun saveWardrobeSelection(
+        profile: UserProfile,
+        characterId: CharacterId,
+        outfitId: String,
+        weaponSkinId: String,
+        equippedWeapons: List<String>
+    ) {
+        viewModelScope.launch {
+            repository.saveWardrobeSelection(
+                userId = currentUserId,
+                profile = profile,
+                characterId = characterId.name,
+                outfitId = outfitId,
+                weaponSkinId = weaponSkinId,
+                equippedWeapons = equippedWeapons
+            ).onSuccess {
+                _toastMessage.value = "Loadout saved"
             }.onFailure {
                 _toastMessage.value = it.localizedMessage
             }
@@ -284,6 +606,10 @@ class SenoViewModel(
     }
 
     fun createMultiplayerRoom(profile: UserProfile, publicRoom: Boolean) {
+        if (!isNetworkConnected.value) {
+            _toastMessage.value = "No internet connection"
+            return
+        }
         viewModelScope.launch {
             repository.createRoom(profile, _selectedMode.value, _selectedMapId.value, publicRoom)
                 .onSuccess { roomId -> _activeRoomId.value = roomId }
@@ -291,7 +617,23 @@ class SenoViewModel(
         }
     }
 
+    fun quickMatchOnline(profile: UserProfile) {
+        if (!isNetworkConnected.value) {
+            _toastMessage.value = "No internet connection"
+            return
+        }
+        viewModelScope.launch {
+            repository.findOrCreateQuickMatchRoom(profile, _selectedMode.value, _selectedMapId.value)
+                .onSuccess { roomId -> _activeRoomId.value = roomId }
+                .onFailure { _toastMessage.value = it.localizedMessage }
+        }
+    }
+
     fun joinRoomByCode(profile: UserProfile, code: String) {
+        if (!isNetworkConnected.value) {
+            _toastMessage.value = "No internet connection"
+            return
+        }
         viewModelScope.launch {
             repository.joinRoomByCode(profile, code)
                 .onSuccess { roomId -> _activeRoomId.value = roomId }
@@ -300,6 +642,10 @@ class SenoViewModel(
     }
 
     fun joinPublicRoom(profile: UserProfile, room: MultiplayerRoom) {
+        if (!isNetworkConnected.value) {
+            _toastMessage.value = "No internet connection"
+            return
+        }
         viewModelScope.launch {
             repository.joinExistingRoom(currentUserId, profile, room.id, room)
                 .onSuccess { roomId -> _activeRoomId.value = roomId }
@@ -344,12 +690,14 @@ class SenoViewModel(
 
     fun launchOfflineMatch(profile: UserProfile, firingRange: Boolean = false) {
         val charId = if (profile.selectedCharacter == "MNO") CharacterId.MNO else CharacterId.SEDO
+        val loadout = profile.equippedWeapons.ifEmpty { GameCatalog.starterWeapons }
         _activeMatch.value = ActiveMatchConfig(
             mode = _selectedMode.value,
             mapId = _selectedMapId.value,
             characterId = charId,
             outfitId = profile.selectedOutfit,
             weaponSkinId = profile.selectedWeaponSkin,
+            equippedWeapons = loadout,
             dungeonStage = if (_selectedMode.value == GameModeId.DUNGEON_COOP) _selectedDungeonStage.value else null,
             isFiringRange = firingRange,
             isOnlineRoom = false,
@@ -360,12 +708,14 @@ class SenoViewModel(
     fun enterOnlineMatchFromRoom(profile: UserProfile, room: MultiplayerRoom) {
         val mode = enumValues<GameModeId>().firstOrNull { it.wireKey == room.mode } ?: GameModeId.BATTLE_ROYALE
         val charId = if (profile.selectedCharacter == "MNO") CharacterId.MNO else CharacterId.SEDO
+        val loadout = profile.equippedWeapons.ifEmpty { GameCatalog.starterWeapons }
         _activeMatch.value = ActiveMatchConfig(
             mode = mode,
             mapId = room.mapId,
             characterId = charId,
             outfitId = profile.selectedOutfit,
             weaponSkinId = profile.selectedWeaponSkin,
+            equippedWeapons = loadout,
             dungeonStage = if (mode == GameModeId.DUNGEON_COOP) _selectedDungeonStage.value else null,
             isFiringRange = false,
             isOnlineRoom = true,
@@ -401,6 +751,8 @@ class SenoViewModel(
 
     fun syncPlayerState(
         roomId: String,
+        outfitId: String,
+        weaponSkinId: String,
         x: Double,
         y: Double,
         vx: Double,
@@ -415,9 +767,58 @@ class SenoViewModel(
         deaths: Long,
         alive: Boolean
     ) {
+        val next = PendingPlayerSync(
+            roomId = roomId,
+            outfitId = outfitId,
+            weaponSkinId = weaponSkinId,
+            x = kotlin.math.round(x * 10.0) / 10.0,
+            y = kotlin.math.round(y * 10.0) / 10.0,
+            vx = kotlin.math.round(vx * 10.0) / 10.0,
+            vy = kotlin.math.round(vy * 10.0) / 10.0,
+            aimAngle = kotlin.math.round(aimAngle * 100.0) / 100.0,
+            animState = animState,
+            facingRight = facingRight,
+            hp = hp,
+            armor = armor,
+            weaponId = weaponId,
+            kills = kills,
+            deaths = deaths,
+            alive = alive
+        )
+        val nowMs = System.currentTimeMillis()
+        val prev = lastSentPlayerSync
+        if (prev == next && (nowMs - lastSentSyncTimeMs) < 420L) {
+            return
+        }
+        pendingPlayerSync = next
         if (syncJob?.isActive == true) return
+
         syncJob = viewModelScope.launch {
-            repository.syncLocalPlayerInRoom(roomId, x, y, vx, vy, aimAngle, animState, facingRight, hp, armor, weaponId, kills, deaths, alive)
+            while (true) {
+                val payload = pendingPlayerSync ?: break
+                pendingPlayerSync = null
+                lastSentPlayerSync = payload
+                lastSentSyncTimeMs = System.currentTimeMillis()
+                repository.syncLocalPlayerInRoom(
+                    roomId = payload.roomId,
+                    outfitId = payload.outfitId,
+                    weaponSkinId = payload.weaponSkinId,
+                    online = isNetworkConnected.value,
+                    x = payload.x,
+                    y = payload.y,
+                    vx = payload.vx,
+                    vy = payload.vy,
+                    aimAngle = payload.aimAngle,
+                    animState = payload.animState,
+                    facingRight = payload.facingRight,
+                    hp = payload.hp,
+                    armor = payload.armor,
+                    weaponId = payload.weaponId,
+                    kills = payload.kills,
+                    deaths = payload.deaths,
+                    alive = payload.alive
+                )
+            }
         }
     }
 
@@ -453,6 +854,7 @@ class SenoViewModel(
     fun setGraphicsQuality(q: GraphicsQuality) = viewModelScope.launch { settingsRepo.setGraphicsQuality(q) }
     fun setControlHandedness(h: ControlHandedness) = viewModelScope.launch { settingsRepo.setControlHandedness(h) }
     fun setJoystickSensitivity(v: Float) = viewModelScope.launch { settingsRepo.setJoystickSensitivity(v) }
+    fun setControlOpacity(v: Float) = viewModelScope.launch { settingsRepo.setControlOpacity(v) }
     fun setSfxEnabled(b: Boolean) = viewModelScope.launch { settingsRepo.setSfxEnabled(b) }
     fun setMusicEnabled(b: Boolean) = viewModelScope.launch { settingsRepo.setMusicEnabled(b) }
     fun setBloodVfx(v: Float) = viewModelScope.launch { settingsRepo.setBloodVfxIntensity(v) }

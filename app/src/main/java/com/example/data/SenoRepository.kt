@@ -10,12 +10,15 @@ import com.example.model.LeaderboardEntry
 import com.example.model.MatchHistoryRecord
 import com.example.model.MissionProgress
 import com.example.model.MultiplayerRoom
+import com.example.model.PresenceEntry
 import com.example.model.RoomEvent
 import com.example.model.RoomMessage
 import com.example.model.RoomPlayer
+import com.example.model.RoomVoicePacket
 import com.example.model.StoreItem
 import com.example.model.StoreTransaction
 import com.example.model.UserProfile
+import com.example.model.WeaponDef
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -102,6 +105,40 @@ class SenoRepository(private val db: FirebaseFirestore) {
             .snapshots()
             .map { it.toObjects(LeaderboardEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
 
+    fun observePresenceMap(): Flow<Map<String, PresenceEntry>> =
+        db.collection("presence")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(PresenceEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .associateBy { it.userId.ifBlank { it.id } }
+            }
+
+    suspend fun updatePresence(userId: String, callsign: String, online: Boolean, status: String) {
+        val uid = auth.currentUser?.uid ?: return
+        if (uid != userId) return
+        val cleanCallsign = callsign.trim().take(24).let { if (it.length < 2) "SEDO_Ops" else it }
+        val safeStatus = when {
+            !online -> "OFFLINE"
+            status in listOf("ONLINE", "IN_MATCH", "OFFLINE") -> status
+            else -> "ONLINE"
+        }
+        try {
+            db.collection("presence").document(uid).set(
+                mapOf(
+                    "userId" to uid,
+                    "callsign" to cleanCallsign,
+                    "online" to online,
+                    "status" to safeStatus,
+                    "lastSeenAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "presence/$uid")
+        }
+    }
+
     fun observeWaitingRooms(): Flow<List<MultiplayerRoom>> =
         db.collection("rooms")
             .whereEqualTo("status", "WAITING")
@@ -122,6 +159,12 @@ class SenoRepository(private val db: FirebaseFirestore) {
             .whereEqualTo("roomId", roomId)
             .snapshots()
             .map { it.toObjects(RoomPlayer::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+
+    fun observeRoomVoice(roomId: String): Flow<List<RoomVoicePacket>> =
+        db.collection("rooms").document(roomId).collection("voice")
+            .whereEqualTo("roomId", roomId)
+            .snapshots()
+            .map { it.toObjects(RoomVoicePacket::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
 
     private fun com.google.firebase.Timestamp?.toNanos(): Long =
         if (this == null) Long.MAX_VALUE else seconds * 1_000_000_000L + nanoseconds
@@ -185,6 +228,8 @@ class SenoRepository(private val db: FirebaseFirestore) {
                     "lastDailyClaimDay" to "",
                     "rankTier" to "BRONZE",
                     "unlockedCosmetics" to listOf("sedo_desert_ops", "mno_shadow_rose", "desert_gold"),
+                    "unlockedWeapons" to GameCatalog.starterWeapons,
+                    "equippedWeapons" to GameCatalog.starterWeapons,
                     "completedAchievements" to emptyList<String>(),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -204,6 +249,18 @@ class SenoRepository(private val db: FirebaseFirestore) {
                 )
                 db.collection("leaderboard").document(uid).set(lbData).await()
                 seedDefaultMissions(uid)
+            } else {
+                // Backfill weapon arrays for pre-upgrade Firestore profiles
+                val needsWeapons = !snap.contains("unlockedWeapons") || !snap.contains("equippedWeapons")
+                if (needsWeapons) {
+                    userRef.update(
+                        mapOf(
+                            "unlockedWeapons" to GameCatalog.starterWeapons,
+                            "equippedWeapons" to GameCatalog.starterWeapons,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -241,17 +298,23 @@ class SenoRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun selectCharacter(userId: String, characterId: String): Result<Unit> {
+    suspend fun selectCharacter(userId: String, characterId: String, profile: UserProfile? = null): Result<Unit> {
         val docPath = "users/$userId"
         return try {
             val uid = requireUserId()
             check(uid == userId)
             require(characterId in listOf("SEDO", "MNO"))
-            val defaultOutfit = if (characterId == "SEDO") "sedo_desert_ops" else "mno_shadow_rose"
+            val currentOutfitDef = profile?.selectedOutfit?.let { GameCatalog.itemById(it) }
+            val keepCurrent = currentOutfitDef != null &&
+                (currentOutfitDef.targetCharacter == null || currentOutfitDef.targetCharacter.name == characterId) &&
+                currentOutfitDef.id in (profile?.unlockedCosmetics ?: emptyList())
+            val nextOutfit = if (keepCurrent) profile!!.selectedOutfit else {
+                if (characterId == "SEDO") "sedo_desert_ops" else "mno_shadow_rose"
+            }
             db.collection("users").document(uid).update(
                 mapOf(
                     "selectedCharacter" to characterId,
-                    "selectedOutfit" to defaultOutfit,
+                    "selectedOutfit" to nextOutfit,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -377,6 +440,130 @@ class SenoRepository(private val db: FirebaseFirestore) {
                     )
                 ).await()
             }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun equipOwnedCosmetic(userId: String, profile: UserProfile, item: StoreItem): Result<Unit> {
+        val docPath = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            if (item.id !in profile.unlockedCosmetics) {
+                return Result.failure(IllegalStateException("Item is locked — purchase in Store first"))
+            }
+            val updates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
+            when (item.type.wireKey) {
+                "OUTFIT" -> {
+                    item.targetCharacter?.let { updates["selectedCharacter"] = it.name }
+                    updates["selectedOutfit"] = item.id
+                }
+                "WEAPON_SKIN" -> updates["selectedWeaponSkin"] = item.id
+                else -> return Result.success(Unit)
+            }
+            db.collection("users").document(uid).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun purchaseOrEquipWeapon(userId: String, profile: UserProfile, weapon: WeaponDef): Result<Unit> {
+        val docPath = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val ownedSet = (profile.unlockedWeapons + GameCatalog.starterWeapons).toSet()
+            val alreadyOwned = weapon.id in ownedSet
+            val updatedUnlocked = if (alreadyOwned) ownedSet.toList().take(30) else {
+                if (profile.coins < weapon.priceCoins) {
+                    return Result.failure(IllegalStateException("Insufficient coins"))
+                }
+                (ownedSet + weapon.id).toList().take(30)
+            }
+            val newBalance = if (alreadyOwned) profile.coins else (profile.coins - weapon.priceCoins)
+            val nextEquipped = (listOf(weapon.id) + profile.equippedWeapons.filter { it != weapon.id && it in updatedUnlocked })
+                .distinct()
+                .take(3)
+                .ifEmpty { GameCatalog.starterWeapons }
+
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "coins" to newBalance,
+                    "unlockedWeapons" to updatedUnlocked,
+                    "equippedWeapons" to nextEquipped,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            if (!alreadyOwned) {
+                db.collection("users").document(uid).collection("transactions").document().set(
+                    mapOf(
+                        "itemId" to weapon.id,
+                        "itemType" to "WEAPON",
+                        "costCoins" to weapon.priceCoins.toLong(),
+                        "balanceAfter" to newBalance,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveWardrobeSelection(
+        userId: String,
+        profile: UserProfile,
+        characterId: String,
+        outfitId: String,
+        weaponSkinId: String,
+        equippedWeapons: List<String>
+    ): Result<Unit> {
+        val docPath = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            require(characterId in listOf("SEDO", "MNO"))
+            val ownedCosmetics = profile.unlockedCosmetics.toSet()
+            val ownedWeapons = (profile.unlockedWeapons + GameCatalog.starterWeapons).toSet()
+            if (outfitId !in ownedCosmetics) {
+                return Result.failure(IllegalStateException("Selected outfit is not owned"))
+            }
+            if (weaponSkinId !in ownedCosmetics) {
+                return Result.failure(IllegalStateException("Selected weapon skin is not owned"))
+            }
+            val sanitizedWeapons = equippedWeapons.filter { it in ownedWeapons }.distinct().take(3)
+            if (sanitizedWeapons.isEmpty()) {
+                return Result.failure(IllegalStateException("At least one owned weapon is required"))
+            }
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "selectedCharacter" to characterId,
+                    "selectedOutfit" to outfitId,
+                    "selectedWeaponSkin" to weaponSkinId,
+                    "equippedWeapons" to sanitizedWeapons,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            db.collection("leaderboard").document(uid).update(
+                mapOf(
+                    "selectedCharacter" to characterId,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -679,6 +866,39 @@ class SenoRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun findOrCreateQuickMatchRoom(
+        profile: UserProfile,
+        mode: GameModeId,
+        mapId: String
+    ): Result<String> {
+        return try {
+            val uid = requireUserId()
+            val snap = db.collection("rooms")
+                .whereEqualTo("status", "WAITING")
+                .limit(30)
+                .get()
+                .await()
+            val candidate = snap.documents
+                .mapNotNull { doc -> doc.toObject(MultiplayerRoom::class.java)?.let { doc.id to it } }
+                .firstOrNull { (_, r) ->
+                    r.publicRoom &&
+                        r.mode == mode.wireKey &&
+                        r.memberUids.size < r.maxPlayers &&
+                        uid !in r.memberUids
+                }
+            if (candidate != null) {
+                joinExistingRoom(uid, profile, candidate.first, candidate.second)
+            } else {
+                createRoom(profile, mode, mapId, publicRoom = true)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, "rooms")
+            Result.failure(e)
+        }
+    }
+
     suspend fun joinExistingRoom(uid: String, profile: UserProfile, roomId: String, room: MultiplayerRoom): Result<String> {
         return try {
             val slotIndex = if (uid in room.memberUids) room.memberUids.indexOf(uid) else room.memberUids.size
@@ -696,11 +916,11 @@ class SenoRepository(private val db: FirebaseFirestore) {
             val (team, spawnX) = when (room.mode) {
                 "DUNGEON_COOP" -> "ALPHA" to (280.0 + slotIndex * 90.0)
                 "TEAM_DEATHMATCH", "DUO_SQUAD" -> {
-                    if (slotIndex % 2 == 0) "ALPHA" to (280.0 + (slotIndex / 2) * 80.0)
-                    else "BRAVO" to (3050.0 - (slotIndex / 2) * 80.0)
+                    if (slotIndex % 2 == 0) "ALPHA" to (320.0 + (slotIndex / 2) * 90.0)
+                    else "BRAVO" to (4180.0 - (slotIndex / 2) * 90.0)
                 }
                 else -> {
-                    val ffaSpots = listOf(280.0, 3050.0, 1680.0, 960.0, 2400.0, 620.0, 2720.0, 1320.0)
+                    val ffaSpots = listOf(320.0, 4180.0, 2240.0, 1220.0, 3260.0, 740.0, 3680.0, 1740.0)
                     "SOLO" to ffaSpots[slotIndex % ffaSpots.size]
                 }
             }
@@ -715,6 +935,7 @@ class SenoRepository(private val db: FirebaseFirestore) {
     }
 
     private suspend fun joinRoomPlayerDoc(roomId: String, uid: String, profile: UserProfile, team: String, spawnX: Double) {
+        val primaryWeapon = profile.equippedWeapons.firstOrNull() ?: "kestrel_ar"
         db.collection("rooms").document(roomId).collection("players").document(uid).set(
             mapOf(
                 "roomId" to roomId,
@@ -722,18 +943,20 @@ class SenoRepository(private val db: FirebaseFirestore) {
                 "callsign" to profile.callsign,
                 "characterId" to profile.selectedCharacter,
                 "outfitId" to profile.selectedOutfit,
+                "weaponSkinId" to profile.selectedWeaponSkin,
                 "team" to team,
                 "ready" to false,
+                "online" to true,
                 "x" to spawnX,
                 "y" to 760.0,
                 "vx" to 0.0,
                 "vy" to 0.0,
-                "aimAngle" to if (spawnX > 1700.0) 3.14159 else 0.0,
+                "aimAngle" to if (spawnX > 2200.0) 3.14159 else 0.0,
                 "animState" to "IDLE",
-                "facingRight" to (spawnX <= 1700.0),
+                "facingRight" to (spawnX <= 2200.0),
                 "hp" to 100L,
                 "armor" to 50L,
-                "weaponId" to "kestrel_ar",
+                "weaponId" to primaryWeapon,
                 "kills" to 0L,
                 "deaths" to 0L,
                 "alive" to true,
@@ -748,6 +971,9 @@ class SenoRepository(private val db: FirebaseFirestore) {
             val uid = requireUserId()
             runCatching {
                 db.collection("rooms").document(room.id).collection("players").document(uid).delete().await()
+            }
+            runCatching {
+                db.collection("rooms").document(room.id).collection("voice").document(uid).delete().await()
             }
             if (room.hostId == uid) {
                 if (room.status == "WAITING" || room.memberUids.size <= 1) {
@@ -872,6 +1098,9 @@ class SenoRepository(private val db: FirebaseFirestore) {
 
     suspend fun syncLocalPlayerInRoom(
         roomId: String,
+        outfitId: String,
+        weaponSkinId: String,
+        online: Boolean,
         x: Double,
         y: Double,
         vx: Double,
@@ -890,6 +1119,9 @@ class SenoRepository(private val db: FirebaseFirestore) {
         try {
             db.collection("rooms").document(roomId).collection("players").document(uid).update(
                 mapOf(
+                    "outfitId" to outfitId.take(64),
+                    "weaponSkinId" to weaponSkinId.take(64),
+                    "online" to online,
                     "x" to x.coerceIn(-500.0, 19000.0),
                     "y" to y.coerceIn(-500.0, 4500.0),
                     "vx" to vx.coerceIn(-2500.0, 2500.0),
@@ -945,6 +1177,50 @@ class SenoRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, "rooms/$roomId/events")
+        }
+    }
+
+    suspend fun publishVoicePacket(
+        roomId: String,
+        callsign: String,
+        team: String,
+        speaking: Boolean,
+        micMuted: Boolean,
+        seq: Long,
+        audioB64: String,
+        blockedListenerUids: List<String>
+    ) {
+        val uid = auth.currentUser?.uid ?: return
+        val cleanCallsign = callsign.trim().take(24).let { if (it.length < 2) "SEDO_Ops" else it }
+        val cleanTeam = if (team in listOf("ALPHA", "BRAVO", "SOLO")) team else "SOLO"
+        val cleanAudio = if (micMuted || !speaking) "" else audioB64.take(12000)
+        val cleanBlocked = blockedListenerUids.distinct().take(16)
+        try {
+            db.collection("rooms").document(roomId).collection("voice").document(uid).set(
+                mapOf(
+                    "roomId" to roomId,
+                    "speakerUid" to uid,
+                    "callsign" to cleanCallsign,
+                    "team" to cleanTeam,
+                    "speaking" to (speaking && !micMuted),
+                    "micMuted" to micMuted,
+                    "seq" to seq.coerceIn(0L, 1_000_000_000L),
+                    "audioB64" to cleanAudio,
+                    "blockedListenerUids" to cleanBlocked,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "rooms/$roomId/voice/$uid")
+        }
+    }
+
+    suspend fun clearVoicePacket(roomId: String) {
+        val uid = auth.currentUser?.uid ?: return
+        runCatching {
+            db.collection("rooms").document(roomId).collection("voice").document(uid).delete().await()
         }
     }
 }

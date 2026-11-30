@@ -18,7 +18,10 @@ import org.junit.Test
 
 class CombatSimulationTest {
 
-    private fun createRangeWorld(charId: CharacterId = CharacterId.SEDO): CombatWorld {
+    private fun createRangeWorld(
+        charId: CharacterId = CharacterId.SEDO,
+        equippedWeaponIds: List<String> = listOf("kestrel_ar", "sandstorm_sg", "horizon_sr", "tactical_blade")
+    ): CombatWorld {
         val audio = SenoAudioEngine().apply { sfxEnabled = false; musicEnabled = false }
         return CombatWorld(
             mode = GameModeId.SOLO_COMBAT,
@@ -33,7 +36,8 @@ class CombatSimulationTest {
             localUid = "test_uid",
             audio = audio,
             graphicsQuality = GraphicsQuality.MEDIUM,
-            bloodVfxIntensity = 0.8f
+            bloodVfxIntensity = 0.8f,
+            equippedWeaponIds = equippedWeaponIds
         )
     }
 
@@ -121,7 +125,7 @@ class CombatSimulationTest {
 
         // Explicit reset command brings targets back on command
         world.step(0.016f, PlayerInputState(resetRangeTrigger = true))
-        assertEquals(4, world.enemies.count { it.alive && it.kind == EnemyKind.TARGET_DUMMY })
+        assertEquals(5, world.enemies.count { it.alive && it.kind == EnemyKind.TARGET_DUMMY })
     }
 
     @Test
@@ -203,9 +207,9 @@ class CombatSimulationTest {
 
         tdmWorld.updateRemotePlayers(
             listOf(
-                RoomPlayer(playerUid = "alice", team = "ALPHA", x = 280.0, y = 760.0, alive = true),
-                RoomPlayer(playerUid = "ally_bob", team = "ALPHA", x = 420.0, y = 760.0, alive = true),
-                RoomPlayer(playerUid = "enemy_carl", team = "BRAVO", x = 540.0, y = 760.0, alive = true)
+                RoomPlayer(playerUid = "alice", team = "ALPHA", x = 280.0, y = 800.0, alive = true),
+                RoomPlayer(playerUid = "ally_bob", team = "ALPHA", x = 420.0, y = 800.0, alive = true),
+                RoomPlayer(playerUid = "enemy_carl", team = "BRAVO", x = 540.0, y = 800.0, alive = true)
             )
         )
         // Fire straight right: passes through ally_bob, hits enemy_carl!
@@ -221,8 +225,8 @@ class CombatSimulationTest {
         coopWorld.onHitNetworkPlayer = { uid, _, _ -> coopHitUid = uid }
         coopWorld.updateRemotePlayers(
             listOf(
-                RoomPlayer(playerUid = "alice", team = "ALPHA", x = 280.0, y = 760.0, alive = true),
-                RoomPlayer(playerUid = "ally_mno", team = "ALPHA", x = 400.0, y = 760.0, alive = true)
+                RoomPlayer(playerUid = "alice", team = "ALPHA", x = 280.0, y = 800.0, alive = true),
+                RoomPlayer(playerUid = "ally_mno", team = "ALPHA", x = 400.0, y = 800.0, alive = true)
             )
         )
         coopWorld.step(0.016f, PlayerInputState(aimAngle = 0f, firing = true))
@@ -291,8 +295,9 @@ class CombatSimulationTest {
     @Test
     fun undergroundTunnelShaftDropsToTunnelFloorAndJetpackExits() {
         val world = createRangeWorld(CharacterId.SEDO)
-        // Position above Shaft 1 (x = 700..860)
-        world.playerX = 780f
+        assertEquals(4600f, world.worldWidth, 0.1f)
+        // Position above Shaft 1 (x = 840..1000)
+        world.playerX = 920f
         world.playerY = world.groundY - 5f
         repeat(90) {
             world.step(0.016f, PlayerInputState())
@@ -313,6 +318,7 @@ class CombatSimulationTest {
         world.armor = 0
         world.applyPlayerDamage(40)
         assertEquals(60, world.hp)
+        assertEquals(PlayerAnimState.HURT, world.animState)
         assertTrue("Damage trail starts at previous HP so health bar animates drain", world.visualHpTrail > world.hp)
 
         // Drink Energy Drink -> boostEnergy increases and regenerates HP over time
@@ -326,5 +332,96 @@ class CombatSimulationTest {
             world.step(0.016f, PlayerInputState())
         }
         assertTrue("Boost energy should passively regenerate HP over time", world.hp > hpAfterDrink)
+    }
+
+    @Test
+    fun tdmVictoryEmitsTeamWinnerAndOutgoingHitIsClampedAgainstCheating() {
+        val tdmWorld = createOnlineWorld(GameModeId.TEAM_DEATHMATCH, localUid = "alice")
+        var announcedWinner: String? = null
+        tdmWorld.onOnlineMatchVictory = { announcedWinner = it }
+
+        tdmWorld.updateRemotePlayers(
+            listOf(
+                RoomPlayer(playerUid = "alice", team = "ALPHA", kills = 15, x = 280.0, y = 800.0, alive = true),
+                RoomPlayer(playerUid = "bob", team = "BRAVO", kills = 3, x = 800.0, y = 800.0, alive = true)
+            )
+        )
+        tdmWorld.kills = 15
+        tdmWorld.step(0.016f, PlayerInputState())
+        assertEquals("TEAM:ALPHA", announcedWinner)
+
+        // Tampered remote HIT event with 9999 damage for dune_pistol (max theoretical = 32) is clamped
+        val victim = createOnlineWorld(GameModeId.BATTLE_ROYALE, localUid = "bob")
+        victim.armor = 0
+        victim.ingestRemoteEvents(
+            listOf(
+                RoomEvent(
+                    id = "ev_cheat_1",
+                    roomId = "room_test",
+                    senderId = "cheater",
+                    eventType = "HIT",
+                    weaponId = "dune_pistol",
+                    damage = 9999,
+                    targetUid = "bob"
+                )
+            )
+        )
+        assertTrue("Clamped damage should not 1-shot 100HP victim with a pistol", victim.hp > 50)
+    }
+
+    @Test
+    fun starterAndCustomEquippedWeaponsPopulateLoadoutAccurately() {
+        val starterWorld = createOnlineWorld(GameModeId.SOLO_COMBAT)
+        assertEquals(listOf("kestrel_ar", "dune_pistol", "tactical_blade"), starterWorld.loadout.map { it.id })
+
+        val customWorld = createRangeWorld(
+            charId = CharacterId.MNO,
+            equippedWeaponIds = listOf("horizon_sr", "viper_smg", "tactical_blade")
+        )
+        assertEquals("horizon_sr", customWorld.activeWeapon.id)
+        customWorld.step(0.016f, PlayerInputState(selectWeaponSlot = 1))
+        assertEquals("viper_smg", customWorld.activeWeapon.id)
+    }
+
+    @Test
+    fun allExtractedWeaponsHaveDedicatedAmmoAndMultiSlotBoxSwitchingWorks() {
+        assertEquals(19, GameCatalog.weapons.size)
+        val validBoxes = setOf("ammo_556", "ammo_762", "ammo_9mm", "ammo_300", "ammo_12g", "ammo_rpg", "ammo_melee")
+        GameCatalog.weapons.forEach { w ->
+            assertTrue("Weapon ${w.id} must have valid ammoBoxKey", w.ammoBoxKey in validBoxes)
+            assertTrue("Weapon ${w.id} spriteKey should start with wpn_", w.spriteKey.startsWith("wpn_"))
+        }
+
+        // Start with 3 weapons, pick up additional weapons + dedicated ammo boxes in Firing Range
+        val world = createRangeWorld(
+            charId = CharacterId.SEDO,
+            equippedWeaponIds = listOf("kestrel_ar", "akm_rifle", "dune_pistol", "pan_dragon", "frag_launcher")
+        )
+        assertEquals(5, world.loadout.size)
+        // Switch directly by tapping box 4 (RPG-40)
+        world.step(0.016f, PlayerInputState(selectWeaponSlot = 4))
+        assertEquals("frag_launcher", world.activeWeapon.id)
+        assertEquals(4, world.magAmmo.getValue("frag_launcher"))
+
+        // Switch to slot 3 (Golden Dragon Pan) and verify melee
+        world.step(0.016f, PlayerInputState(selectWeaponSlot = 3))
+        assertEquals("pan_dragon", world.activeWeapon.id)
+        assertTrue(world.activeWeapon.isMelee)
+
+        // Verify 7.62mm ammo pickup refills akm_rifle specifically without altering 5.56mm reserve
+        val initial556 = world.reserveAmmo.getValue("kestrel_ar")
+        val initial762 = world.reserveAmmo.getValue("akm_rifle")
+        world.loots.add(
+            com.example.engine.LootPickup(
+                id = 9999,
+                x = world.playerX,
+                y = world.playerY - 30f,
+                type = com.example.engine.LootType.AMMO,
+                ammoBoxKey = "ammo_762"
+            )
+        )
+        world.step(0.016f, PlayerInputState())
+        assertEquals(initial556, world.reserveAmmo.getValue("kestrel_ar"))
+        assertTrue(world.reserveAmmo.getValue("akm_rifle") > initial762)
     }
 }

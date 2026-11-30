@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -39,11 +40,15 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.GameSettings
+import com.example.data.NetworkPresenceMonitor
 import com.example.data.SenoRepository
 import com.example.data.SettingsRepository
 import com.example.data.authStateFlow
@@ -101,22 +106,35 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Brush.verticalGradient(listOf(ObsidianNight, TacticalSlate))),
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(Color(0xFF1A253A), ObsidianNight, Color(0xFF06080E))
+                                    )
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.padding(24.dp)
                             ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_seno_icon),
-                                    contentDescription = strings.appTitle,
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(116.dp)
+                                        .size(144.dp)
                                         .clip(RoundedCornerShape(24.dp))
+                                        .background(Color(0xFF030303))
                                         .border(2.dp, CommandGold, RoundedCornerShape(24.dp))
-                                )
+                                        .padding(4.dp)
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_seno_icon),
+                                        contentDescription = strings.appTitle,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(20.dp))
+                                    )
+                                }
                                 Text(
                                     text = "SENO",
                                     style = MaterialTheme.typography.headlineLarge,
@@ -124,8 +142,14 @@ class MainActivity : ComponentActivity() {
                                     fontWeight = FontWeight.ExtraBold
                                 )
                                 Text(
-                                    text = strings.loadingAssets,
+                                    text = strings.designedBy,
                                     style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = strings.loadingAssets,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = CyberCyan
                                 )
                                 Spacer(Modifier.height(4.dp))
@@ -133,7 +157,7 @@ class MainActivity : ComponentActivity() {
                                     color = CommandGold,
                                     trackColor = Color(0xFF1E293B),
                                     modifier = Modifier
-                                        .width(240.dp)
+                                        .width(260.dp)
                                         .height(6.dp)
                                         .clip(RoundedCornerShape(4.dp))
                                 )
@@ -144,14 +168,37 @@ class MainActivity : ComponentActivity() {
                         if (user == null) {
                             AuthScreen(
                                 atlas = atlas,
-                                language = settings.language,
+                                settings = settings,
                                 onSelectLanguage = { lang ->
                                     scope.launch { settingsRepo.setLanguage(lang) }
+                                },
+                                onSaveCallsign = { callsign ->
+                                    scope.launch { settingsRepo.setPendingCallsign(callsign) }
+                                },
+                                onSelectModeAndMap = { mode, mapId ->
+                                    scope.launch { settingsRepo.setPreferredModeAndMap(mode.wireKey, mapId) }
+                                },
+                                onSetAcceptedTerms = { accepted ->
+                                    scope.launch { settingsRepo.setAcceptedTerms(accepted) }
+                                },
+                                onSelectGraphics = { q ->
+                                    scope.launch { settingsRepo.setGraphicsQuality(q) }
+                                },
+                                onSelectHandedness = { h ->
+                                    scope.launch { settingsRepo.setControlHandedness(h) }
+                                },
+                                onToggleSfx = { b ->
+                                    scope.launch { settingsRepo.setSfxEnabled(b) }
+                                },
+                                onToggleMusic = { b ->
+                                    scope.launch { settingsRepo.setMusicEnabled(b) }
                                 },
                                 onAuthSuccess = {}
                             )
                         } else {
                         androidx.compose.runtime.key(user.uid) {
+                            val networkMonitor = remember(appContext) { NetworkPresenceMonitor(appContext) }
+                            val effectiveCallsign = settings.pendingCallsign.takeIf { it.length >= 2 } ?: user.displayName
                             val vm: SenoViewModel = viewModel(
                                 key = user.uid,
                                 factory = viewModelFactory {
@@ -160,11 +207,27 @@ class MainActivity : ComponentActivity() {
                                             repository = SenoRepository(appContext),
                                             settingsRepo = settingsRepo,
                                             currentUserId = user.uid,
-                                            displayName = user.displayName
+                                            displayName = effectiveCallsign,
+                                            networkMonitor = networkMonitor
                                         )
                                     }
                                 }
                             )
+
+                            val lifecycleOwner = LocalLifecycleOwner.current
+                            DisposableEffect(lifecycleOwner, vm) {
+                                val observer = LifecycleEventObserver { _, event ->
+                                    when (event) {
+                                        Lifecycle.Event.ON_START -> vm.onAppForegroundChanged(true)
+                                        Lifecycle.Event.ON_STOP -> vm.onAppForegroundChanged(false)
+                                        else -> Unit
+                                    }
+                                }
+                                lifecycleOwner.lifecycle.addObserver(observer)
+                                onDispose {
+                                    lifecycleOwner.lifecycle.removeObserver(observer)
+                                }
+                            }
 
                             val activeMatch by vm.activeMatch.collectAsStateWithLifecycle()
                             val profileState by vm.profileState.collectAsStateWithLifecycle()
@@ -172,6 +235,11 @@ class MainActivity : ComponentActivity() {
                             val currentRoom by vm.currentRoom.collectAsStateWithLifecycle()
                             val roomPlayers by vm.roomPlayers.collectAsStateWithLifecycle()
                             val roomEvents by vm.roomEvents.collectAsStateWithLifecycle()
+                            val micMuted by vm.micMuted.collectAsStateWithLifecycle()
+                            val speakerMuted by vm.speakerMuted.collectAsStateWithLifecycle()
+                            val speakingUids by vm.speakingUids.collectAsStateWithLifecycle()
+                            val mutedSpeakerUids by vm.mutedSpeakerUids.collectAsStateWithLifecycle()
+                            val blockedForListenerUids by vm.blockedForListenerUids.collectAsStateWithLifecycle()
 
                             val matchConfig = activeMatch
                             if (matchConfig != null) {
@@ -185,9 +253,19 @@ class MainActivity : ComponentActivity() {
                                     roomEvents = roomEvents,
                                     roomStatus = currentRoom?.status,
                                     roomWinnerId = currentRoom?.winnerId.orEmpty(),
-                                    onSyncPlayer = { x, y, vx, vy, aim, anim, right, hp, armor, wId, k, d, alive ->
+                                    micMuted = micMuted,
+                                    speakerMuted = speakerMuted,
+                                    speakingUids = speakingUids,
+                                    mutedSpeakerUids = mutedSpeakerUids,
+                                    blockedForListenerUids = blockedForListenerUids,
+                                    onSetMicEnabled = { enabled -> vm.setMicEnabled(enabled, loadedProfile) },
+                                    onToggleSpeakerMute = { vm.toggleSpeakerMute() },
+                                    onToggleMuteIncomingPlayer = { targetUid -> vm.toggleMuteIncomingPlayer(targetUid) },
+                                    onToggleBlockOutgoingPlayer = { targetUid -> vm.toggleBlockOutgoingToPlayer(targetUid, loadedProfile) },
+                                    onShowVoiceNotice = { msg -> vm.showToast(msg) },
+                                    onSyncPlayer = { outfitId, weaponSkinId, x, y, vx, vy, aim, anim, right, hp, armor, wId, k, d, alive ->
                                         matchConfig.roomId?.let { rid ->
-                                            vm.syncPlayerState(rid, x, y, vx, vy, aim, anim, right, hp, armor, wId, k, d, alive)
+                                            vm.syncPlayerState(rid, outfitId, weaponSkinId, x, y, vx, vy, aim, anim, right, hp, armor, wId, k, d, alive)
                                         }
                                     },
                                     onBroadcastShot = { x, y, dx, dy, wId ->
