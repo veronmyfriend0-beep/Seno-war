@@ -361,6 +361,8 @@ class MainActivity : ComponentActivity() {
                                         onToggleMuteIncomingPlayer = { targetUid -> vm.toggleMuteIncomingPlayer(targetUid) },
                                         onToggleBlockOutgoingPlayer = { targetUid -> vm.toggleBlockOutgoingToPlayer(targetUid, loadedProfile) },
                                         onShowVoiceNotice = { msg -> vm.showToast(msg) },
+                                        onSaveHudOverrides = { map -> vm.setHudOverrides(map) },
+                                        onResetHudOverrides = { vm.resetHudOverrides() },
                                         onSyncPlayer = { outfitId, weaponSkinId, x, y, vx, vy, aim, anim, right, hp, armor, wId, k, d, alive ->
                                             matchConfig.roomId?.let { rid ->
                                                 vm.syncPlayerState(rid, outfitId, weaponSkinId, x, y, vx, vy, aim, anim, right, hp, armor, wId, k, d, alive)

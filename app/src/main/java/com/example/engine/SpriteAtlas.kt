@@ -3,6 +3,7 @@ package com.example.engine
 import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -179,6 +180,7 @@ fun DrawScope.drawSpriteFrameFeetAnchored(
     scaleXFactor: Float = 1f,
     scaleYFactor: Float = 1f,
     rotationDeg: Float = 0f,
+    pivotAtFeet: Boolean = false,
     colorFilter: ColorFilter? = null
 ) {
     val safeFrame = ((frameIndex % sheet.frames) + sheet.frames) % sheet.frames
@@ -193,7 +195,7 @@ fun DrawScope.drawSpriteFrameFeetAnchored(
         if (rotationDeg != 0f) {
             rotate(
                 degrees = rotationDeg,
-                pivot = androidx.compose.ui.geometry.Offset(0f, -drawH * 0.5f)
+                pivot = androidx.compose.ui.geometry.Offset(0f, if (pivotAtFeet) 0f else -drawH * 0.5f)
             )
         }
         if (shouldFlipX) {
@@ -207,7 +209,8 @@ fun DrawScope.drawSpriteFrameFeetAnchored(
             dstOffset = IntOffset((-drawW / 2f).toInt(), (-drawH).toInt()),
             dstSize = IntSize(drawW.toInt().coerceAtLeast(1), drawH.toInt().coerceAtLeast(1)),
             alpha = alpha,
-            colorFilter = colorFilter
+            colorFilter = colorFilter,
+            filterQuality = FilterQuality.High
         )
     }
 }

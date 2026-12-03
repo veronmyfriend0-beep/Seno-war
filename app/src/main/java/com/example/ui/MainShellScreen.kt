@@ -110,6 +110,7 @@ fun MainShellScreen(
 
     val strings = SenoStrings.forLang(settings.language)
     var activeTab by rememberSaveable { mutableStateOf(LobbyTab.PLAY) }
+    var showHudCustomizer by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(toastMessage) {
@@ -459,7 +460,8 @@ fun MainShellScreen(
                                                     onAimAssist = { vm.setAimAssist(it) },
                                                     onCameraSmoothing = { vm.setCameraSmoothing(it) },
                                                     onSignOut = { signOut(credentialManager, scope) },
-                                                    onApplyNotify = { vm.showToast(strings.settingsAppliedToast) }
+                                                    onApplyNotify = { vm.showToast(strings.settingsAppliedToast) },
+                                                    onOpenHudCustomizer = { showHudCustomizer = true }
                                                 )
                                                 else -> Unit
                                             }
@@ -478,6 +480,20 @@ fun MainShellScreen(
                                 onConfirmSelection = { chosen, outfitId ->
                                     vm.selectInitialCharacter(chosen, outfitId)
                                 }
+                            )
+                        }
+
+                        if (showHudCustomizer) {
+                            HudCustomizerOverlay(
+                                settings = settings,
+                                atlas = atlas,
+                                strings = strings,
+                                onSaveOverrides = { map ->
+                                    vm.setHudOverrides(map)
+                                    vm.showToast(strings.settingsAppliedToast)
+                                },
+                                onResetOverrides = { vm.resetHudOverrides() },
+                                onClose = { showHudCustomizer = false }
                             )
                         }
                     }

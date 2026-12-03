@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.ControlHandedness
 import com.example.data.GameSettings
 import com.example.data.GraphicsQuality
+import com.example.data.HudButtonOverride
+import com.example.data.HudControlId
 import com.example.data.HudLayoutPreset
 import com.example.data.NetworkPresenceMonitor
 import com.example.data.SenoRepository
@@ -980,6 +982,8 @@ class SenoViewModel(
     fun setControlOpacity(v: Float) = viewModelScope.launch { settingsRepo.setControlOpacity(v) }
     fun setControlScale(v: Float) = viewModelScope.launch { settingsRepo.setControlScale(v) }
     fun setControlLayoutPreset(preset: HudLayoutPreset) = viewModelScope.launch { settingsRepo.setControlLayoutPreset(preset) }
+    fun setHudOverrides(map: Map<HudControlId, HudButtonOverride>) = viewModelScope.launch { settingsRepo.setHudOverrides(map) }
+    fun resetHudOverrides() = viewModelScope.launch { settingsRepo.resetHudOverrides() }
     fun setSfxEnabled(b: Boolean) = viewModelScope.launch { settingsRepo.setSfxEnabled(b) }
     fun setMusicEnabled(b: Boolean) = viewModelScope.launch { settingsRepo.setMusicEnabled(b) }
     fun setBloodVfx(v: Float) = viewModelScope.launch { settingsRepo.setBloodVfxIntensity(v) }

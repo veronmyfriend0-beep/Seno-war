@@ -238,7 +238,18 @@ data class SenoLocalizedStrings(
     val hudLayoutLabel: String,
     val layoutDefault: String,
     val layoutClaw: String,
-    val layoutCompact: String
+    val layoutCompact: String,
+    val customizeHudBtn: String,
+    val hudEditModeLabel: String,
+    val hudTestModeLabel: String,
+    val resetLayoutLabel: String,
+    val saveLayoutLabel: String,
+    val btnSizeLabel: String,
+    val btnOpacityLabel: String,
+    val dragHintLabel: String,
+    val adsLabel: String,
+    val switchWeaponLabel: String,
+    val interactLabel: String
 )
 
 object SenoStrings {
@@ -475,7 +486,18 @@ object SenoStrings {
         hudLayoutLabel = "Controls Layout",
         layoutDefault = "Standard",
         layoutClaw = "4-Finger Claw",
-        layoutCompact = "Compact"
+        layoutCompact = "Compact",
+        customizeHudBtn = "Customize & Test Controls",
+        hudEditModeLabel = "Edit Layout",
+        hudTestModeLabel = "Live Test",
+        resetLayoutLabel = "Reset Default",
+        saveLayoutLabel = "Save & Apply",
+        btnSizeLabel = "Button Size",
+        btnOpacityLabel = "Button Opacity",
+        dragHintLabel = "Drag any button to move • Tap to resize • Switch to Live Test to verify touch",
+        adsLabel = "SCOPE",
+        switchWeaponLabel = "SWITCH",
+        interactLabel = "LOOT"
     )
 
     val arabic = SenoLocalizedStrings(
@@ -711,7 +733,18 @@ object SenoStrings {
         hudLayoutLabel = "توزيع أزرار التحكم",
         layoutDefault = "افتراضي",
         layoutClaw = "أربع أصابع",
-        layoutCompact = "مدمج"
+        layoutCompact = "مدمج",
+        customizeHudBtn = "تخصيص وتجربة أزرار التحكم",
+        hudEditModeLabel = "تعديل التوزيع",
+        hudTestModeLabel = "تجربة الأزرار",
+        resetLayoutLabel = "إعادة الافتراضي",
+        saveLayoutLabel = "حفظ وتطبيق",
+        btnSizeLabel = "حجم الزر",
+        btnOpacityLabel = "شفافية الزر",
+        dragHintLabel = "اسحب أي زر لتغيير مكانه • اضغط لتعديل الحجم والشفافية • بدّل للتجربة لاختبار الاستجابة",
+        adsLabel = "منظار",
+        switchWeaponLabel = "تبديل",
+        interactLabel = "التقاط"
     )
 
     fun forLang(lang: AppLanguage): SenoLocalizedStrings =

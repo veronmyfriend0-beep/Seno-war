@@ -169,7 +169,9 @@ data class PlayerInputState(
     val drinkTrigger: Boolean = false,
     val switchWeaponTrigger: Boolean = false,
     val selectWeaponSlot: Int? = null,
-    val resetRangeTrigger: Boolean = false
+    val resetRangeTrigger: Boolean = false,
+    val adsActive: Boolean = false,
+    val interactTrigger: Boolean = false
 )
 
 data class MatchSummary(
@@ -259,6 +261,11 @@ class CombatWorld(
     var activeShotTimer = 0f
     var muzzleFlashX = 0f
     var muzzleFlashY = 0f
+    var adsActive = false
+    var defeatAnimTimer = 0f
+
+    val reloadProgress: Float
+        get() = if (reloadTimer > 0f && reloadTotalSec > 0f) (1f - reloadTimer / reloadTotalSec).coerceIn(0f, 1f) else 0f
 
     var kills = 0
     var deaths = 0
@@ -764,6 +771,7 @@ class CombatWorld(
 
         // Respawn countdown for TDM & online Dungeon Co-op
         if (respawnTimer > 0f) {
+            defeatAnimTimer = (defeatAnimTimer + dt * 2.4f).coerceAtMost(1f)
             respawnTimer = (respawnTimer - dt).coerceAtLeast(0f)
             updateProjectiles(dt)
             updateEnemies(dt)
@@ -775,6 +783,7 @@ class CombatWorld(
                 boostEnergy = 0f
                 jetFuel = maxJetFuel
                 armor = 50
+                defeatAnimTimer = 0f
                 invulnTimer = 2.0f
                 playerX = if (localTeam == "BRAVO") 4180f else 320f
                 playerY = groundY
@@ -786,6 +795,11 @@ class CombatWorld(
                 onImmediateStateFlush?.invoke()
             }
             return
+        }
+
+        adsActive = input.adsActive
+        if (input.interactTrigger) {
+            performInteract()
         }
 
         if (!input.firing) {
@@ -1068,6 +1082,7 @@ class CombatWorld(
     fun shoulderAnchorY(): Float = playerY - when (animState) {
         PlayerAnimState.CRAWL -> 39f
         PlayerAnimState.CROUCH -> 69f
+        PlayerAnimState.DEFEAT -> 24f
         else -> 99f
     }
 
@@ -1080,7 +1095,8 @@ class CombatWorld(
             abs(playerVx) > 200f -> 1.2f
             else -> 0.85f
         }
-        return w.spreadRad * stanceFactor
+        val adsMultiplier = if (adsActive) 0.48f else 1.0f
+        return w.spreadRad * stanceFactor * adsMultiplier
     }
 
     private fun fireActiveWeapon() {
@@ -1538,6 +1554,7 @@ class CombatWorld(
 
         if (hp <= 0) {
             deaths++
+            defeatAnimTimer = 0.08f
             if (isOnlineRoom && lastAttackerUid.isNotBlank()) {
                 onEliminatedNetwork?.invoke(lastAttackerUid)
             }
@@ -1803,57 +1820,103 @@ class CombatWorld(
         }
     }
 
+    fun findNearestInteractableHint(isArabic: Boolean): String? {
+        val nearLoot = loots
+            .filter { !it.collected }
+            .minByOrNull { hypot(playerX - it.x, (playerY - 64f) - it.y) }
+        if (nearLoot != null && hypot(playerX - nearLoot.x, (playerY - 64f) - nearLoot.y) <= 195f) {
+            return when (nearLoot.type) {
+                LootType.WEAPON -> if (isArabic) "التقاط سلاح" else "PICK UP WEAPON"
+                LootType.AMMO -> if (isArabic) "تعبئة ذخيرة" else "LOOT AMMO"
+                LootType.HEART -> if (isArabic) "أخذ صحة" else "PICK UP HP"
+                LootType.ARMOR -> if (isArabic) "ارتداء درع" else "EQUIP ARMOR"
+                LootType.ENERGY_DRINK -> if (isArabic) "مشروب طاقة" else "GRAB BOOST"
+                LootType.COIN -> if (isArabic) "جمع عملات" else "COLLECT"
+            }
+        }
+        val nearCrate = props
+            .filter { !it.destroyed && !it.isExplosiveBarrel }
+            .minByOrNull { hypot(playerX - (it.x + it.w / 2f), (playerY - 64f) - (it.y + it.h / 2f)) }
+        if (nearCrate != null && hypot(playerX - (nearCrate.x + nearCrate.w / 2f), (playerY - 64f) - (nearCrate.y + nearCrate.h / 2f)) <= 175f) {
+            return if (isArabic) "فتح صندوق" else "OPEN CRATE"
+        }
+        return null
+    }
+
+    private fun performInteract(): Boolean {
+        val nearLoot = loots
+            .filter { !it.collected }
+            .minByOrNull { hypot(playerX - it.x, (playerY - 64f) - it.y) }
+        if (nearLoot != null && hypot(playerX - nearLoot.x, (playerY - 64f) - nearLoot.y) <= 195f) {
+            collectLootItem(nearLoot)
+            return true
+        }
+        val nearCrate = props
+            .filter { !it.destroyed && !it.isExplosiveBarrel }
+            .minByOrNull { hypot(playerX - (it.x + it.w / 2f), (playerY - 64f) - (it.y + it.h / 2f)) }
+        if (nearCrate != null && hypot(playerX - (nearCrate.x + nearCrate.w / 2f), (playerY - 64f) - (nearCrate.y + nearCrate.h / 2f)) <= 175f) {
+            damageProp(nearCrate, nearCrate.hp + 10)
+            return true
+        }
+        return false
+    }
+
+    private fun collectLootItem(item: LootPickup) {
+        if (item.collected) return
+        item.collected = true
+        audio.playPickupCoin()
+        when (item.type) {
+            LootType.COIN -> {
+                coinsCollected += item.amount
+                floatingTexts += FloatingText(item.x, item.y - 30f, "+${item.amount} COINS", Color(0xFFF5A623))
+            }
+            LootType.HEART -> {
+                hp = (hp + item.amount).coerceAtMost(maxHp)
+                floatingTexts += FloatingText(item.x, item.y - 30f, "+${item.amount} HP", Color(0xFF2ED573))
+            }
+            LootType.ARMOR -> {
+                armor = (armor + item.amount).coerceAtMost(maxArmor)
+                floatingTexts += FloatingText(item.x, item.y - 30f, "+${item.amount} ARMOR", Color(0xFF00D2D3))
+            }
+            LootType.ENERGY_DRINK -> {
+                energyDrinks++
+                boostEnergy = (boostEnergy + 30f).coerceAtMost(maxBoostEnergy)
+                floatingTexts += FloatingText(item.x, item.y - 30f, "+BOOST DRINK", Color(0xFF00D2D3))
+            }
+            LootType.AMMO -> {
+                val targetBox = item.ammoBoxKey
+                val matching = if (targetBox != null) {
+                    loadout.filter { !it.isMelee && it.ammoBoxKey == targetBox }
+                } else emptyList()
+                val recipients = if (matching.isNotEmpty()) matching else listOf(activeWeapon).filter { !it.isMelee }
+                recipients.forEach { w ->
+                    reserveAmmo[w.id] = (reserveAmmo[w.id] ?: 0) + w.magSize * 2
+                }
+                val label = recipients.firstOrNull()?.ammoType ?: activeWeapon.ammoType
+                floatingTexts += FloatingText(item.x, item.y - 30f, "+AMMO ($label)", Color.White)
+            }
+            LootType.WEAPON -> {
+                val w = GameCatalog.weaponById(item.weaponId)
+                if (loadout.none { it.id == w.id }) {
+                    loadout.add(w)
+                    activeWeaponIdx = loadout.lastIndex
+                    magAmmo[w.id] = w.magSize
+                    reserveAmmo[w.id] = w.magSize * 3
+                } else {
+                    activeWeaponIdx = loadout.indexOfFirst { it.id == w.id }
+                    reserveAmmo[w.id] = (reserveAmmo[w.id] ?: 0) + w.magSize * 2
+                }
+                floatingTexts += FloatingText(item.x, item.y - 30f, w.nameEn, w.accentColor)
+            }
+        }
+    }
+
     private fun updateLoot(dt: Float) {
         for (item in loots) {
             if (item.collected) continue
             item.bobPhase += dt * 4f
             if (hypot(playerX - item.x, (playerY - 64f) - item.y) <= 76f) {
-                item.collected = true
-                audio.playPickupCoin()
-                when (item.type) {
-                    LootType.COIN -> {
-                        coinsCollected += item.amount
-                        floatingTexts += FloatingText(item.x, item.y - 30f, "+${item.amount} COINS", Color(0xFFF5A623))
-                    }
-                    LootType.HEART -> {
-                        hp = (hp + item.amount).coerceAtMost(maxHp)
-                        floatingTexts += FloatingText(item.x, item.y - 30f, "+${item.amount} HP", Color(0xFF2ED573))
-                    }
-                    LootType.ARMOR -> {
-                        armor = (armor + item.amount).coerceAtMost(maxArmor)
-                        floatingTexts += FloatingText(item.x, item.y - 30f, "+${item.amount} ARMOR", Color(0xFF00D2D3))
-                    }
-                    LootType.ENERGY_DRINK -> {
-                        energyDrinks++
-                        boostEnergy = (boostEnergy + 30f).coerceAtMost(maxBoostEnergy)
-                        floatingTexts += FloatingText(item.x, item.y - 30f, "+BOOST DRINK", Color(0xFF00D2D3))
-                    }
-                    LootType.AMMO -> {
-                        val targetBox = item.ammoBoxKey
-                        val matching = if (targetBox != null) {
-                            loadout.filter { !it.isMelee && it.ammoBoxKey == targetBox }
-                        } else emptyList()
-                        val recipients = if (matching.isNotEmpty()) matching else listOf(activeWeapon).filter { !it.isMelee }
-                        recipients.forEach { w ->
-                            reserveAmmo[w.id] = (reserveAmmo[w.id] ?: 0) + w.magSize * 2
-                        }
-                        val label = recipients.firstOrNull()?.ammoType ?: activeWeapon.ammoType
-                        floatingTexts += FloatingText(item.x, item.y - 30f, "+AMMO ($label)", Color.White)
-                    }
-                    LootType.WEAPON -> {
-                        val w = GameCatalog.weaponById(item.weaponId)
-                        if (loadout.none { it.id == w.id }) {
-                            loadout.add(w)
-                            activeWeaponIdx = loadout.lastIndex
-                            magAmmo[w.id] = w.magSize
-                            reserveAmmo[w.id] = w.magSize * 3
-                        } else {
-                            activeWeaponIdx = loadout.indexOfFirst { it.id == w.id }
-                            reserveAmmo[w.id] = (reserveAmmo[w.id] ?: 0) + w.magSize * 2
-                        }
-                        floatingTexts += FloatingText(item.x, item.y - 30f, w.nameEn, w.accentColor)
-                    }
-                }
+                collectLootItem(item)
             }
         }
     }

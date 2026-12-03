@@ -6,28 +6,33 @@ import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -43,19 +48,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.FlightTakeoff
+import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.PanToolAlt
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VoiceOverOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -103,6 +112,7 @@ import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -110,6 +120,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ControlHandedness
 import com.example.data.GameSettings
+import com.example.data.HudButtonOverride
+import com.example.data.HudControlId
 import com.example.data.HudLayoutPreset
 import com.example.engine.CombatWorld
 import com.example.engine.EnemyKind
@@ -180,6 +192,8 @@ fun CombatScreen(
     onToggleMuteIncomingPlayer: (String) -> Unit = {},
     onToggleBlockOutgoingPlayer: (String) -> Unit = {},
     onShowVoiceNotice: (String) -> Unit = {},
+    onSaveHudOverrides: (Map<HudControlId, HudButtonOverride>) -> Unit = {},
+    onResetHudOverrides: () -> Unit = {},
     onSyncPlayer: (String, String, Double, Double, Double, Double, Double, String, Boolean, Long, Long, String, Long, Long, Boolean) -> Unit,
     onBroadcastShot: (Double, Double, Double, Double, String) -> Unit,
     onBroadcastHit: (String, Int, String) -> Unit,
@@ -307,6 +321,7 @@ fun CombatScreen(
     }
 
     var isPaused by remember { mutableStateOf(false) }
+    var showHudCustomizerInMatch by remember { mutableStateOf(false) }
     var frameTick by remember { mutableIntStateOf(0) }
     var hudTick by remember { mutableIntStateOf(0) }
     var summaryReported by remember { mutableStateOf(false) }
@@ -322,6 +337,7 @@ fun CombatScreen(
     var stanceMode by remember { mutableStateOf(StanceMode.STAND) }
     var sprintHeld by remember { mutableStateOf(false) }
     var aimAngle by remember { mutableFloatStateOf(0f) }
+    var adsActive by remember { mutableStateOf(false) }
     var stickFiring by remember { mutableStateOf(false) }
     var buttonFiring by remember { mutableStateOf(false) }
     var dodgeQueued by remember { mutableStateOf(false) }
@@ -330,6 +346,7 @@ fun CombatScreen(
     var grenadeQueued by remember { mutableStateOf(false) }
     var healQueued by remember { mutableStateOf(false) }
     var drinkQueued by remember { mutableStateOf(false) }
+    var interactQueued by remember { mutableStateOf(false) }
     var switchQueued by remember { mutableStateOf(false) }
     var slotQueued by remember { mutableStateOf<Int?>(null) }
     var resetRangeQueued by remember { mutableStateOf(false) }
@@ -340,7 +357,9 @@ fun CombatScreen(
     }
 
     BackHandler {
-        if (!world.matchFinished) {
+        if (showHudCustomizerInMatch) {
+            showHudCustomizerInMatch = false
+        } else if (!world.matchFinished) {
             isPaused = !isPaused
         } else {
             onExitToLobby()
@@ -348,7 +367,7 @@ fun CombatScreen(
     }
 
     // 60 FPS Simulation Loop + 18 Hz Online Position Sync + 15 Hz HUD Refresh
-    LaunchedEffect(world, isPaused) {
+    LaunchedEffect(world, isPaused, showHudCustomizerInMatch) {
         var lastNs = 0L
         var syncAccum = 0f
         var hudAccum = 0f
@@ -357,7 +376,7 @@ fun CombatScreen(
                 if (lastNs == 0L) lastNs = nowNs
                 val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 lastNs = nowNs
-                if (!isPaused && !world.matchFinished) {
+                if (!isPaused && !showHudCustomizerInMatch && !world.matchFinished) {
                     val combinedMoveX = when {
                         keyLeftHeld -> -1f
                         keyRightHeld -> 1f
@@ -372,6 +391,7 @@ fun CombatScreen(
                         crawlToggled = stanceMode == StanceMode.PRONE,
                         sprintHeld = sprintHeld,
                         aimAngle = aimAngle,
+                        adsActive = adsActive,
                         firing = stickFiring || buttonFiring,
                         dodgeTrigger = dodgeQueued,
                         reloadTrigger = reloadQueued,
@@ -379,12 +399,13 @@ fun CombatScreen(
                         grenadeTrigger = grenadeQueued,
                         healTrigger = healQueued,
                         drinkTrigger = drinkQueued,
+                        interactTrigger = interactQueued,
                         switchWeaponTrigger = switchQueued,
                         selectWeaponSlot = slotQueued,
                         resetRangeTrigger = resetRangeQueued
                     )
                     val immediateAction = jumpQueued || dodgeQueued || reloadQueued || meleeQueued ||
-                        grenadeQueued || healQueued || drinkQueued || switchQueued || slotQueued != null
+                        grenadeQueued || healQueued || drinkQueued || interactQueued || switchQueued || slotQueued != null
                     jumpQueued = false
                     dodgeQueued = false
                     reloadQueued = false
@@ -392,6 +413,7 @@ fun CombatScreen(
                     grenadeQueued = false
                     healQueued = false
                     drinkQueued = false
+                    interactQueued = false
                     switchQueued = false
                     slotQueued = null
                     resetRangeQueued = false
@@ -500,6 +522,7 @@ fun CombatScreen(
         ) {
             val canvasHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
             val worldScale = (canvasHeightPx / 840f).coerceIn(0.65f, 1.8f)
+            var adsZoom by remember { mutableFloatStateOf(1f) }
 
             // 1. 60 FPS Tactical 2D Canvas Renderer
             Canvas(
@@ -507,8 +530,9 @@ fun CombatScreen(
                     .fillMaxSize()
                     .pointerInput(worldScale) {
                         detectTapGestures { offset ->
-                            val worldClickX = offset.x / worldScale + world.camX
-                            val worldClickY = offset.y / worldScale + world.camY
+                            val zScale = worldScale * adsZoom
+                            val worldClickX = offset.x / zScale + world.camX
+                            val worldClickY = offset.y / zScale + world.camY
                             aimAngle = atan2(worldClickY - world.shoulderAnchorY(), worldClickX - world.playerX)
                         }
                     }
@@ -516,11 +540,14 @@ fun CombatScreen(
                 @Suppress("UNUSED_EXPRESSION")
                 frameTick
 
-                val scale = (size.height / 840f).coerceIn(0.65f, 1.8f)
+                val targetZoom = if (world.adsActive) 1.12f else 1.0f
+                adsZoom += (targetZoom - adsZoom) * 0.16f
+                val baseScale = (size.height / 840f).coerceIn(0.65f, 1.8f)
+                val scale = baseScale * adsZoom
                 val visWorldW = size.width / scale
                 val visWorldH = size.height / scale
 
-                val targetCamX = (world.playerX - visWorldW * 0.42f + cos(world.aimAngle) * 115f)
+                val targetCamX = (world.playerX - visWorldW * 0.42f + cos(world.aimAngle) * (if (world.adsActive) 165f else 115f))
                     .coerceIn(0f, max(0f, world.worldWidth - visWorldW))
                 val targetCamY = (world.playerY - visWorldH * 0.68f)
                     .coerceIn(0f, max(0f, world.worldHeight - visWorldH))
@@ -669,18 +696,20 @@ fun CombatScreen(
                             PlayerAnimState.CROUCH -> 69f
                             else -> 99f
                         }
-                        drawHeldTacticalWeapon(
-                            weapon = rWeapon,
-                            weaponSkinId = rp.weaponSkinId,
-                            shoulderX = rp.x,
-                            shoulderY = rShoulderY,
-                            aimAngle = rp.aimAngle,
-                            recoilOffset = 0f,
-                            muzzleFlashActive = false,
-                            atlas = atlas,
-                            characterId = rChar,
-                            isCombatAiming = true
-                        )
+                        if (rAnim != PlayerAnimState.DODGE_ROLL && rAnim != PlayerAnimState.DEFEAT && rAnim != PlayerAnimState.MELEE) {
+                            drawHeldTacticalWeapon(
+                                weapon = rWeapon,
+                                weaponSkinId = rp.weaponSkinId,
+                                shoulderX = rp.x,
+                                shoulderY = rShoulderY,
+                                aimAngle = rp.aimAngle,
+                                recoilOffset = 0f,
+                                muzzleFlashActive = false,
+                                atlas = atlas,
+                                characterId = rChar,
+                                isCombatAiming = true
+                            )
+                        }
                         val ratio = (rp.hp.toFloat() / 100f).coerceIn(0f, 1f)
                         val barColor = if (world.isTeammateTeam(rp.team)) SquadEmerald else CrimsonAlert
                         drawRect(Color.Black.copy(alpha = 0.72f), Offset(rp.x - 32f, rp.y - 182f), Size(64f, 7f))
@@ -706,22 +735,31 @@ fun CombatScreen(
                         alpha = playerAlpha,
                         outfitId = config.outfitId,
                         hasGun = !world.activeWeapon.isMelee,
-                        isFiring = world.activeShotTimer > 0f || world.muzzleFlashTimer > 0f
+                        isFiring = world.activeShotTimer > 0f || world.muzzleFlashTimer > 0f,
+                        deathProgress = world.defeatAnimTimer
                     )
 
                     val shoulderY = world.shoulderAnchorY()
-                    drawHeldTacticalWeapon(
-                        weapon = world.activeWeapon,
-                        weaponSkinId = config.weaponSkinId,
-                        shoulderX = world.playerX,
-                        shoulderY = shoulderY,
-                        aimAngle = world.aimAngle,
-                        recoilOffset = world.recoilOffset,
-                        muzzleFlashActive = world.muzzleFlashTimer > 0f,
-                        atlas = atlas,
-                        characterId = config.characterId,
-                        isCombatAiming = true
-                    )
+                    if (world.animState != PlayerAnimState.DODGE_ROLL &&
+                        world.animState != PlayerAnimState.DEFEAT &&
+                        world.animState != PlayerAnimState.MELEE
+                    ) {
+                        drawHeldTacticalWeapon(
+                            weapon = world.activeWeapon,
+                            weaponSkinId = config.weaponSkinId,
+                            shoulderX = world.playerX,
+                            shoulderY = shoulderY,
+                            aimAngle = world.aimAngle,
+                            recoilOffset = world.recoilOffset,
+                            muzzleFlashActive = world.muzzleFlashTimer > 0f,
+                            atlas = atlas,
+                            characterId = config.characterId,
+                            isCombatAiming = true,
+                            isReloading = world.reloadTimer > 0f,
+                            reloadProgress = world.reloadProgress,
+                            adsActive = world.adsActive
+                        )
+                    }
 
                     val reloadProg = if (world.reloadTimer > 0f) 1f - (world.reloadTimer / world.reloadTotalSec).coerceIn(0f, 1f) else 0f
                     drawTacticalReticle(
@@ -1584,18 +1622,18 @@ fun CombatScreen(
             }
         }
 
-        // 4. BOTTOM-CENTER: Free Fire Slim Horizontal HP + 4-Segment Boost + Jetpack Fuel Bar (matching 205746 & 205859)
+        // 4. BOTTOM-CENTER: Free Fire Slim Horizontal HP + 4-Segment Boost + Jetpack Fuel Bar
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(bottom = 10.dp)
+                .padding(bottom = 8.dp)
         ) {
             // 4-Segment Energy/Boost + Jet Fuel Slim Strip
             Row(
-                modifier = Modifier.width(230.dp),
+                modifier = Modifier.width(196.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1616,12 +1654,12 @@ fun CombatScreen(
                         )
                     }
                 }
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
                 Icon(Icons.Default.FlightTakeoff, contentDescription = strings.jetFuelLabel, tint = CyberCyan, modifier = Modifier.size(11.dp))
                 val fuelRatio = (world.jetFuel / world.maxJetFuel).coerceIn(0f, 1f)
                 Box(
                     modifier = Modifier
-                        .width(48.dp)
+                        .width(42.dp)
                         .height(4.dp)
                         .background(Color(0x99141821))
                 ) {
@@ -1658,7 +1696,7 @@ fun CombatScreen(
                 )
                 Box(
                     modifier = Modifier
-                        .width(172.dp)
+                        .width(134.dp)
                         .height(7.dp)
                         .background(Color(0xFF1A202C))
                         .border(0.6.dp, Color.White.copy(alpha = 0.35f)),
@@ -1680,18 +1718,12 @@ fun CombatScreen(
             }
         }
 
-        // 5. Bottom Dual Tactile Controls (Free Fire Translucent Circular Pads — opacity, scale & layout preset synced with settings)
+        // 5. Bottom Dual Ergonomic Shooter HUD (PUBG / Free Fire curved thumb arc — viewport-fitted with zero overlap)
         val swapSides = settings.controlHandedness == ControlHandedness.LEFT_HANDED
-        val ctrlScale = settings.controlScale.coerceIn(0.75f, 1.35f)
-        val joySizeDp = (112f * ctrlScale).roundToInt().coerceIn(88, 148)
-        val aimSizeDp = (102f * ctrlScale).roundToInt().coerceIn(80, 136)
-        val fireSizeDp = (64f * ctrlScale).roundToInt().coerceIn(50, 88)
-        val jetSizeDp = (54f * ctrlScale).roundToInt().coerceIn(48, 76)
-        val btnSizeDp = (48f * ctrlScale).roundToInt().coerceIn(48, 66)
-        val clusterGap = when (settings.controlLayoutPreset) {
-            HudLayoutPreset.COMPACT -> 5.dp
-            HudLayoutPreset.CLAW -> 10.dp
-            HudLayoutPreset.DEFAULT -> 8.dp
+        val presetScale = when (settings.controlLayoutPreset) {
+            HudLayoutPreset.COMPACT -> 0.90f
+            HudLayoutPreset.CLAW -> 1.0f
+            HudLayoutPreset.DEFAULT -> 1.0f
         }
         val edgePad = when (settings.controlLayoutPreset) {
             HudLayoutPreset.COMPACT -> 8.dp
@@ -1699,245 +1731,471 @@ fun CombatScreen(
             HudLayoutPreset.DEFAULT -> 12.dp
         }
         val bottomPad = when (settings.controlLayoutPreset) {
-            HudLayoutPreset.CLAW -> 14.dp
+            HudLayoutPreset.CLAW -> 10.dp
             HudLayoutPreset.COMPACT -> 4.dp
             HudLayoutPreset.DEFAULT -> 8.dp
         }
 
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = edgePad, vertical = bottomPad)
-                .alpha(settings.controlOpacity.coerceIn(0.35f, 1f)),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
+                .alpha(settings.controlOpacity.coerceIn(0.35f, 1f))
         ) {
-            val moveCluster: @Composable () -> Unit = {
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(clusterGap)
-                ) {
-                    // Vertical Free Fire Heal / Energy / Sprint pill stack on left edge
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(clusterGap),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        ActionCircleBtn(
-                            label = "${world.medkits}",
-                            accent = Color.White,
-                            icon = Icons.Default.LocalHospital,
-                            sprite = atlas.hudMedkit,
-                            sizeDp = btnSizeDp
-                        ) { healQueued = true }
-                        ActionCircleBtn(
-                            label = "${world.energyDrinks}",
-                            accent = CyberCyan,
-                            icon = Icons.Default.LocalDrink,
-                            sizeDp = btnSizeDp
-                        ) { drinkQueued = true }
-                        ActionCircleBtn(
-                            label = strings.sprintLabel,
-                            accent = if (sprintHeld) FfGoldPrimary else Color.White,
-                            icon = Icons.Default.DirectionsRun,
-                            sprite = atlas.hudSprint,
-                            sizeDp = btnSizeDp,
-                            active = sprintHeld
-                        ) { sprintHeld = !sprintHeld }
-                    }
+            // Automatically cap cluster scaling on narrower viewports so neither cluster collides with the 196dp HP bar
+            val availableForClusters = (maxWidth.value - 224f).coerceAtLeast(320f)
+            val baseTotalWidth = 216f + 240f
+            val viewportFit = (availableForClusters / baseTotalWidth).coerceIn(0.74f, 1.05f)
+            val ctrlScale = (settings.controlScale.coerceIn(0.75f, 1.35f) * presetScale).coerceAtMost(viewportFit * 1.08f)
 
-                    VirtualJoystickPad(
-                        label = strings.moveLabel,
-                        accent = Color.White,
-                        sizeDp = joySizeDp,
-                        baseSprite = atlas.hudJoyBase,
-                        knobSprite = atlas.hudJoyKnob,
-                        modifier = Modifier.testTag("move_joystick"),
-                        onVector = { dx, dy, _ ->
-                            joyMoveX = dx
-                            if (dy < -0.58f) {
-                                jumpQueued = true
-                                joyFlyUpHeld = true
-                            } else {
-                                joyFlyUpHeld = false
-                            }
-                        },
-                        onRelease = {
-                            joyMoveX = 0f
+            val joySizeDp = (108f * ctrlScale).roundToInt().coerceIn(82, 140)
+            val aimSizeDp = (94f * ctrlScale).roundToInt().coerceIn(74, 126)
+            val fireSizeDp = (66f * ctrlScale).roundToInt().coerceIn(52, 86)
+            val jetSizeDp = (54f * ctrlScale).roundToInt().coerceIn(48, 72)
+            val btnSizeDp = (48f * ctrlScale).roundToInt().coerceIn(48, 62)
+
+            fun scaled(base: Float): Dp = (base * ctrlScale).dp
+            fun mirrorX(fromOuter: Dp, itemSize: Dp, clusterWidth: Dp, outerIsLeft: Boolean): Dp {
+                return if (outerIsLeft) fromOuter else (clusterWidth - fromOuter - itemSize)
+            }
+            fun hudMod(
+                scope: BoxScope,
+                id: HudControlId,
+                baseX: Dp,
+                baseY: Dp,
+                alignment: Alignment = Alignment.BottomStart
+            ): Modifier {
+                val ov = settings.hudOverrides[id] ?: HudButtonOverride()
+                return with(scope) {
+                    Modifier
+                        .align(alignment)
+                        .offset(x = baseX + ov.offsetX.dp, y = baseY + ov.offsetY.dp)
+                        .graphicsLayer {
+                            scaleX = ov.scale
+                            scaleY = ov.scale
+                            alpha = ov.alpha
+                        }
+                }
+            }
+
+            val moveOuterIsLeft = !swapSides
+            val moveWidth = scaled(216f).coerceAtLeast((joySizeDp + btnSizeDp * 2 + 12).dp)
+            val moveHeight = scaled(180f).coerceAtLeast((joySizeDp + btnSizeDp + 20).dp)
+
+            val combatOuterIsLeft = swapSides
+            val combatWidth = scaled(240f).coerceAtLeast((aimSizeDp + fireSizeDp + btnSizeDp + 20).dp)
+            val combatHeight = scaled(190f).coerceAtLeast((aimSizeDp + jetSizeDp + btnSizeDp + 16).dp)
+
+            // LEFT (or Right when Left-Handed): Ergonomic Movement Joystick + Sprint Lock + Staggered Prone/Crouch + Heals
+            Box(
+                modifier = Modifier
+                    .align(if (moveOuterIsLeft) Alignment.BottomStart else Alignment.BottomEnd)
+                    .size(width = moveWidth, height = moveHeight)
+            ) {
+                val joyX = mirrorX(0.dp, joySizeDp.dp, moveWidth, moveOuterIsLeft)
+                val sprintSize = btnSizeDp.dp
+                val sprintX = mirrorX(((joySizeDp - btnSizeDp) / 2f).dp, sprintSize, moveWidth, moveOuterIsLeft)
+                val moveOv = settings.hudOverrides[HudControlId.MOVE_JOYSTICK] ?: HudButtonOverride()
+
+                // Virtual Movement Joystick anchored directly in thumb corner
+                VirtualJoystickPad(
+                    label = strings.moveLabel,
+                    accent = Color.White,
+                    sizeDp = joySizeDp,
+                    baseSprite = atlas.hudJoyBase,
+                    knobSprite = atlas.hudJoyKnob,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = joyX + moveOv.offsetX.dp, y = moveOv.offsetY.dp)
+                        .graphicsLayer {
+                            scaleX = moveOv.scale
+                            scaleY = moveOv.scale
+                            alpha = moveOv.alpha
+                        }
+                        .testTag("move_joystick"),
+                    onVector = { dx, dy, _ ->
+                        joyMoveX = dx
+                        if (dy < -0.58f) {
+                            jumpQueued = true
+                            joyFlyUpHeld = true
+                        } else {
                             joyFlyUpHeld = false
                         }
+                    },
+                    onRelease = {
+                        joyMoveX = 0f
+                        joyFlyUpHeld = false
+                    }
+                )
+
+                // Sprint Chevrons directly between Joystick & Sprint Lock
+                val chevrons = atlas.hudSprintChevrons
+                if (chevrons != null) {
+                    val chevronSize = scaled(22f)
+                    val chevronX = mirrorX(((joySizeDp - 22f * ctrlScale) / 2f).dp, chevronSize, moveWidth, moveOuterIsLeft)
+                    Image(
+                        bitmap = chevrons.bitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        alpha = if (sprintHeld) 1f else 0.72f,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .offset(x = chevronX + moveOv.offsetX.dp, y = -(joySizeDp - 2).dp + moveOv.offsetY.dp)
+                            .size(chevronSize)
+                    )
+                }
+
+                // Sprint Toggle directly centered above Joystick
+                Box(modifier = hudMod(this, HudControlId.SPRINT, sprintX, -(joySizeDp + 16).dp)) {
+                    ActionCircleBtn(
+                        label = strings.sprintLabel,
+                        accent = if (sprintHeld) FfGoldPrimary else Color.White,
+                        icon = Icons.Default.DirectionsRun,
+                        sprite = atlas.hudSprint,
+                        sizeDp = btnSizeDp,
+                        active = sprintHeld,
+                        modifier = Modifier.testTag("sprint_button")
+                    ) { sprintHeld = !sprintHeld }
+                }
+
+                // Staggered Prone & Crouch Arc to the upper-inner side of Joystick
+                val proneX = mirrorX(scaled(114f), btnSizeDp.dp, moveWidth, moveOuterIsLeft)
+                val crouchX = mirrorX(scaled(168f), btnSizeDp.dp, moveWidth, moveOuterIsLeft)
+                Box(modifier = hudMod(this, HudControlId.PRONE, proneX, -scaled(84f))) {
+                    TacticalChipBtn(
+                        label = strings.proneLabel,
+                        active = stanceMode == StanceMode.PRONE,
+                        sprite = atlas.hudProne,
+                        sizeDp = btnSizeDp,
+                        modifier = Modifier.testTag("prone_button")
+                    ) {
+                        stanceMode = if (stanceMode == StanceMode.PRONE) StanceMode.STAND else StanceMode.PRONE
+                    }
+                }
+                Box(modifier = hudMod(this, HudControlId.CROUCH, crouchX, -scaled(58f))) {
+                    TacticalChipBtn(
+                        label = strings.crouchLabel,
+                        active = stanceMode == StanceMode.CROUCH,
+                        sprite = atlas.hudCrouch,
+                        sizeDp = btnSizeDp,
+                        modifier = Modifier.testTag("crouch_button")
+                    ) {
+                        stanceMode = if (stanceMode == StanceMode.CROUCH) StanceMode.STAND else StanceMode.CROUCH
+                    }
+                }
+
+                // Quick Heal & Boost pair tucked along lower-inner edge clear of HP bar
+                val medX = mirrorX(scaled(114f), btnSizeDp.dp, moveWidth, moveOuterIsLeft)
+                val drinkX = mirrorX(scaled(168f), btnSizeDp.dp, moveWidth, moveOuterIsLeft)
+                Box(modifier = hudMod(this, HudControlId.MEDKIT, medX, 0.dp)) {
+                    ActionCircleBtn(
+                        label = "${world.medkits}",
+                        accent = Color.White,
+                        icon = Icons.Default.LocalHospital,
+                        sprite = atlas.hudMedkit,
+                        sizeDp = btnSizeDp,
+                        modifier = Modifier.testTag("medkit_button")
+                    ) { healQueued = true }
+                }
+                Box(modifier = hudMod(this, HudControlId.DRINK, drinkX, 0.dp)) {
+                    ActionCircleBtn(
+                        label = "${world.energyDrinks}",
+                        accent = CyberCyan,
+                        icon = Icons.Default.LocalDrink,
+                        sizeDp = btnSizeDp,
+                        modifier = Modifier.testTag("drink_button")
+                    ) { drinkQueued = true }
+                }
+            }
+
+            // CENTER INTERACT / LOOT BUTTON ABOVE HP BAR
+            val interactHint = world.findNearestInteractableHint(isArabic)
+            val interactLabelText = interactHint ?: strings.interactLabel
+            Box(
+                modifier = hudMod(
+                    scope = this,
+                    id = HudControlId.INTERACT,
+                    baseX = 0.dp,
+                    baseY = -scaled(56f),
+                    alignment = Alignment.BottomCenter
+                )
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(
+                            if (interactHint != null) FfGoldPrimary.copy(alpha = 0.90f)
+                            else FfGlassDark
+                        )
+                        .border(
+                            width = if (interactHint != null) 1.6.dp else 1.dp,
+                            color = if (interactHint != null) Color.White else FfGlassBorder,
+                            shape = RoundedCornerShape(24.dp)
+                        )
+                        .clickable { interactQueued = true }
+                        .padding(horizontal = 14.dp)
+                        .testTag("interact_button")
+                ) {
+                    Icon(
+                        Icons.Default.PanToolAlt,
+                        contentDescription = strings.interactLabel,
+                        tint = if (interactHint != null) ObsidianNight else FfGoldBright,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Text(
+                        text = interactLabelText,
+                        color = if (interactHint != null) ObsidianNight else Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            val combatCluster: @Composable () -> Unit = {
-                val stanceRow: @Composable () -> Unit = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(clusterGap), verticalAlignment = Alignment.CenterVertically) {
-                        TacticalChipBtn(
-                            label = strings.crouchLabel,
-                            active = stanceMode == StanceMode.CROUCH,
-                            sprite = atlas.hudCrouch,
-                            sizeDp = btnSizeDp
-                        ) {
-                            stanceMode = if (stanceMode == StanceMode.CROUCH) StanceMode.STAND else StanceMode.CROUCH
+            // RIGHT (or Left when Left-Handed): Curved Combat Arc (Aim, Fire, ADS Scope, Jetpack, Reload, Switch, Melee, Roll, Grenade)
+            Box(
+                modifier = Modifier
+                    .align(if (combatOuterIsLeft) Alignment.BottomStart else Alignment.BottomEnd)
+                    .size(width = combatWidth, height = combatHeight)
+            ) {
+                val isClaw = settings.controlLayoutPreset == HudLayoutPreset.CLAW
+
+                // 1. 360° Aim Pad (multi-touch zero-slop)
+                val aimX = mirrorX(0.dp, aimSizeDp.dp, combatWidth, combatOuterIsLeft)
+                val aimOv = settings.hudOverrides[HudControlId.AIM_JOYSTICK] ?: HudButtonOverride()
+                VirtualJoystickPad(
+                    label = strings.aimLabel,
+                    accent = FfGoldPrimary,
+                    sizeDp = aimSizeDp,
+                    baseSprite = atlas.hudAim,
+                    knobSprite = atlas.hudJoyKnob,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = aimX + aimOv.offsetX.dp, y = aimOv.offsetY.dp)
+                        .graphicsLayer {
+                            scaleX = aimOv.scale
+                            scaleY = aimOv.scale
+                            alpha = aimOv.alpha
                         }
-                        TacticalChipBtn(
-                            label = strings.proneLabel,
-                            active = stanceMode == StanceMode.PRONE,
-                            sprite = atlas.hudProne,
-                            sizeDp = btnSizeDp
-                        ) {
-                            stanceMode = if (stanceMode == StanceMode.PRONE) StanceMode.STAND else StanceMode.PRONE
+                        .testTag("aim_joystick"),
+                    onVector = { dx, dy, mag ->
+                        if (mag > 0.14f) {
+                            var rawAngle = atan2(dy, dx)
+                            if (settings.aimAssist) {
+                                val sy = world.shoulderAnchorY()
+                                var bestTargetAngle: Float? = null
+                                var bestDelta = 0.28f
+                                for (en in world.enemies) {
+                                    if (!en.alive) continue
+                                    val ex = en.x - world.playerX
+                                    val ey = (en.y - 78f) - sy
+                                    val dist = kotlin.math.hypot(ex, ey)
+                                    if (dist < 950f) {
+                                        val ea = atan2(ey, ex)
+                                        var diff = ea - rawAngle
+                                        while (diff > Math.PI.toFloat()) diff -= (2f * Math.PI.toFloat())
+                                        while (diff < -Math.PI.toFloat()) diff += (2f * Math.PI.toFloat())
+                                        if (abs(diff) < bestDelta) {
+                                            bestDelta = abs(diff)
+                                            bestTargetAngle = rawAngle + diff * 0.42f
+                                        }
+                                    }
+                                }
+                                if (bestTargetAngle != null) {
+                                    rawAngle = bestTargetAngle
+                                }
+                            }
+                            aimAngle = rawAngle
                         }
-                        ActionCircleBtn(strings.rollLabel, Color.White, sizeDp = btnSizeDp) { dodgeQueued = true }
-                        ActionCircleBtn(strings.meleeLabel, SquadEmerald, sizeDp = btnSizeDp) { meleeQueued = true }
-                        ActionCircleBtn(
-                            label = "${world.grenades}",
-                            accent = CrimsonAlert,
-                            sprite = atlas.hudGrenade,
-                            subTag = strings.fragLabel,
-                            sizeDp = btnSizeDp
-                        ) { grenadeQueued = true }
-                        ActionCircleBtn(strings.reloadLabel, FfGoldPrimary, icon = Icons.Default.Refresh, sizeDp = btnSizeDp) { reloadQueued = true }
+                        stickFiring = mag >= 0.58f
+                    },
+                    onRelease = { stickFiring = false }
+                )
+
+                // 2. Large Dedicated Hold-to-Fire Trigger (0ms multi-touch response)
+                val fireX = mirrorX(if (isClaw) scaled(102f) else scaled(104f), fireSizeDp.dp, combatWidth, combatOuterIsLeft)
+                val fireY = if (isClaw) -scaled(104f) else -scaled(8f)
+                val fireScaleAnim by animateFloatAsState(if (buttonFiring) 0.93f else 1f, label = "fire_btn_scale")
+                Box(
+                    modifier = hudMod(this, HudControlId.FIRE, fireX, fireY)
+                        .size(fireSizeDp.dp)
+                        .graphicsLayer { scaleX = fireScaleAnim; scaleY = fireScaleAnim }
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = if (buttonFiring) {
+                                    listOf(CrimsonAlert.copy(alpha = 0.65f), Color(0xCC240B10))
+                                } else {
+                                    listOf(Color(0x99262C38), Color(0xBB0A0D14))
+                                }
+                            )
+                        )
+                        .border(2.2.dp, if (buttonFiring) Color.White else FfGoldPrimary, CircleShape)
+                        .padding(3.dp)
+                        .border(1.dp, if (buttonFiring) FfGoldBright else CrimsonAlert.copy(alpha = 0.78f), CircleShape)
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = true)
+                                down.consume()
+                                buttonFiring = true
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id }
+                                    if (ch == null || !ch.pressed) break
+                                    ch.consume()
+                                }
+                                buttonFiring = false
+                            }
+                        }
+                        .testTag("dedicated_fire_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val fireSprite = atlas.hudFire
+                    if (fireSprite != null) {
+                        Image(
+                            bitmap = fireSprite.bitmap,
+                            contentDescription = strings.fireLabel,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size((fireSizeDp * 0.66f).roundToInt().dp)
+                        )
+                    } else {
+                        Icon(Icons.Default.MyLocation, contentDescription = strings.fireLabel, tint = Color.White, modifier = Modifier.size(26.dp))
                     }
                 }
 
-                val triggerArc: @Composable () -> Unit = {
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(clusterGap)) {
-                        // Jetpack Thruster / Jump Button
-                        Box(
-                            modifier = Modifier
-                                .size(jetSizeDp.dp)
-                                .clip(CircleShape)
-                                .background(if (jetButtonHeld) CyberCyan.copy(alpha = 0.35f) else FfGlassDark)
-                                .border(1.8.dp, if (jetButtonHeld) Color.White else CyberCyan, CircleShape)
-                                .pointerInput(Unit) {
-                                    detectTapGestures(
-                                        onPress = {
-                                            jetButtonHeld = true
-                                            tryAwaitRelease()
-                                            jetButtonHeld = false
-                                        }
-                                    )
+                // 3. Jetpack / Jump Thruster Button directly above Aim Pad (0ms multi-touch response)
+                val jetX = mirrorX(scaled(8f), jetSizeDp.dp, combatWidth, combatOuterIsLeft)
+                val jetY = -scaled(102f)
+                val jetScaleAnim by animateFloatAsState(if (jetButtonHeld) 0.93f else 1f, label = "jet_btn_scale")
+                Box(
+                    modifier = hudMod(this, HudControlId.JET_JUMP, jetX, jetY)
+                        .size(jetSizeDp.dp)
+                        .graphicsLayer { scaleX = jetScaleAnim; scaleY = jetScaleAnim }
+                        .clip(CircleShape)
+                        .background(if (jetButtonHeld) CyberCyan.copy(alpha = 0.42f) else FfGlassDark)
+                        .border(1.8.dp, if (jetButtonHeld) Color.White else CyberCyan.copy(alpha = 0.85f), CircleShape)
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = true)
+                                down.consume()
+                                jetButtonHeld = true
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id }
+                                    if (ch == null || !ch.pressed) break
+                                    ch.consume()
                                 }
-                                .testTag("jetpack_fly_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val jumpSprite = atlas.hudJump
-                            if (jumpSprite != null) {
-                                Image(
-                                    bitmap = jumpSprite.bitmap,
-                                    contentDescription = strings.flyLabel,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size((jetSizeDp - 12).dp)
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Default.FlightTakeoff,
-                                    contentDescription = strings.flyLabel,
-                                    tint = if (jetButtonHeld) ObsidianNight else Color.White,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                jetButtonHeld = false
                             }
                         }
-
-                        // Dedicated Hold-to-Fire Trigger Button
-                        Box(
-                            modifier = Modifier
-                                .size(fireSizeDp.dp)
-                                .clip(CircleShape)
-                                .background(if (buttonFiring) CrimsonAlert.copy(alpha = 0.45f) else Color(0x99121620))
-                                .border(2.dp, if (buttonFiring) Color.White else CrimsonAlert.copy(alpha = 0.85f), CircleShape)
-                                .pointerInput(Unit) {
-                                    detectTapGestures(
-                                        onPress = {
-                                            buttonFiring = true
-                                            tryAwaitRelease()
-                                            buttonFiring = false
-                                        }
-                                    )
-                                }
-                                .testTag("dedicated_fire_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val fireSprite = atlas.hudFire
-                            if (fireSprite != null) {
-                                Image(
-                                    bitmap = fireSprite.bitmap,
-                                    contentDescription = strings.fireLabel,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size((fireSizeDp - 10).dp)
-                                )
-                            } else {
-                                Icon(Icons.Default.MyLocation, contentDescription = strings.fireLabel, tint = Color.White, modifier = Modifier.size(26.dp))
-                            }
-                        }
-
-                        // 360° Aim Pad (inner < 58% aims accurately without firing; outer >= 58% fires intentionally)
-                        VirtualJoystickPad(
-                            label = strings.aimLabel,
-                            accent = FfGoldPrimary,
-                            sizeDp = aimSizeDp,
-                            baseSprite = atlas.hudAim,
-                            knobSprite = atlas.hudJoyKnob,
-                            modifier = Modifier.testTag("aim_joystick"),
-                            onVector = { dx, dy, mag ->
-                                if (mag > 0.14f) {
-                                    var rawAngle = atan2(dy, dx)
-                                    if (settings.aimAssist) {
-                                        val sy = world.shoulderAnchorY()
-                                        var bestTargetAngle: Float? = null
-                                        var bestDelta = 0.28f
-                                        for (en in world.enemies) {
-                                            if (!en.alive) continue
-                                            val ex = en.x - world.playerX
-                                            val ey = (en.y - 78f) - sy
-                                            val dist = kotlin.math.hypot(ex, ey)
-                                            if (dist < 950f) {
-                                                val ea = atan2(ey, ex)
-                                                var diff = ea - rawAngle
-                                                while (diff > Math.PI.toFloat()) diff -= (2f * Math.PI.toFloat())
-                                                while (diff < -Math.PI.toFloat()) diff += (2f * Math.PI.toFloat())
-                                                if (abs(diff) < bestDelta) {
-                                                    bestDelta = abs(diff)
-                                                    bestTargetAngle = rawAngle + diff * 0.42f
-                                                }
-                                            }
-                                        }
-                                        if (bestTargetAngle != null) {
-                                            rawAngle = bestTargetAngle
-                                        }
-                                    }
-                                    aimAngle = rawAngle
-                                }
-                                stickFiring = mag >= 0.58f
-                            },
-                            onRelease = { stickFiring = false }
+                        .testTag("jetpack_fly_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val jumpSprite = atlas.hudJump
+                    if (jumpSprite != null) {
+                        Image(
+                            bitmap = jumpSprite.bitmap,
+                            contentDescription = strings.flyLabel,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size((jetSizeDp - 12).dp)
+                        )
+                    } else {
+                        Icon(
+                            Icons.Default.FlightTakeoff,
+                            contentDescription = strings.flyLabel,
+                            tint = if (jetButtonHeld) ObsidianNight else Color.White,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
 
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(if (settings.controlLayoutPreset == HudLayoutPreset.CLAW) 12.dp else clusterGap)
-                ) {
-                    if (settings.controlLayoutPreset == HudLayoutPreset.CLAW) {
-                        triggerArc()
-                        stanceRow()
-                    } else {
-                        stanceRow()
-                        triggerArc()
-                    }
+                // 4. ADS / Scope 6x Toggle Button
+                val adsX = mirrorX(if (isClaw) scaled(174f) else scaled(68f), btnSizeDp.dp, combatWidth, combatOuterIsLeft)
+                val adsY = if (isClaw) -scaled(112f) else -scaled(138f)
+                Box(modifier = hudMod(this, HudControlId.ADS_SCOPE, adsX, adsY)) {
+                    ActionCircleBtn(
+                        label = strings.adsLabel,
+                        accent = if (adsActive) FfGoldBright else CyberCyan,
+                        icon = Icons.Default.CenterFocusStrong,
+                        sprite = atlas.hudScope6x,
+                        subTag = strings.adsLabel,
+                        sizeDp = btnSizeDp,
+                        active = adsActive,
+                        modifier = Modifier.testTag("aim_mode_button")
+                    ) { adsActive = !adsActive }
                 }
-            }
 
-            if (swapSides) {
-                combatCluster()
-                moveCluster()
-            } else {
-                moveCluster()
-                combatCluster()
+                // 5. Reload Button
+                val reloadX = mirrorX(if (isClaw) scaled(106f) else scaled(72f), btnSizeDp.dp, combatWidth, combatOuterIsLeft)
+                val reloadY = if (isClaw) -scaled(24f) else -scaled(84f)
+                Box(modifier = hudMod(this, HudControlId.RELOAD, reloadX, reloadY)) {
+                    ActionCircleBtn(
+                        label = strings.reloadLabel,
+                        accent = FfGoldPrimary,
+                        icon = Icons.Default.Refresh,
+                        sizeDp = btnSizeDp,
+                        modifier = Modifier.testTag("reload_button")
+                    ) { reloadQueued = true }
+                }
+
+                // 6. Switch Weapon Button
+                val switchX = mirrorX(if (isClaw) scaled(224f) else scaled(126f), btnSizeDp.dp, combatWidth, combatOuterIsLeft)
+                val switchY = if (isClaw) -scaled(64f) else -scaled(138f)
+                Box(modifier = hudMod(this, HudControlId.SWITCH_WEAPON, switchX, switchY)) {
+                    ActionCircleBtn(
+                        label = strings.switchWeaponLabel,
+                        accent = FfGoldBright,
+                        icon = Icons.Default.SwapHoriz,
+                        subTag = strings.switchWeaponLabel,
+                        sizeDp = btnSizeDp,
+                        modifier = Modifier.testTag("switch_weapon_button")
+                    ) { switchQueued = true }
+                }
+
+                // 7. Melee Strike
+                val meleeX = mirrorX(if (isClaw) scaled(174f) else scaled(128f), btnSizeDp.dp, combatWidth, combatOuterIsLeft)
+                val meleeY = if (isClaw) -scaled(56f) else -scaled(78f)
+                Box(modifier = hudMod(this, HudControlId.MELEE, meleeX, meleeY)) {
+                    ActionCircleBtn(
+                        label = strings.meleeLabel,
+                        accent = SquadEmerald,
+                        icon = Icons.Default.Bolt,
+                        sizeDp = btnSizeDp,
+                        modifier = Modifier.testTag("melee_button")
+                    ) { meleeQueued = true }
+                }
+
+                // 8. Tactical Roll / Dodge
+                val rollX = mirrorX(if (isClaw) scaled(216f) else scaled(184f), btnSizeDp.dp, combatWidth, combatOuterIsLeft)
+                val rollY = if (isClaw) -scaled(2f) else -scaled(58f)
+                Box(modifier = hudMod(this, HudControlId.ROLL, rollX, rollY)) {
+                    ActionCircleBtn(
+                        label = strings.rollLabel,
+                        accent = Color.White,
+                        sizeDp = btnSizeDp,
+                        modifier = Modifier.testTag("roll_button")
+                    ) { dodgeQueued = true }
+                }
+
+                // 9. Frag Grenade
+                val grenadeX = mirrorX(if (isClaw) scaled(164f) else scaled(184f), btnSizeDp.dp, combatWidth, combatOuterIsLeft)
+                val grenadeY = -scaled(2f)
+                Box(modifier = hudMod(this, HudControlId.GRENADE, grenadeX, grenadeY)) {
+                    ActionCircleBtn(
+                        label = "${world.grenades}",
+                        accent = CrimsonAlert,
+                        sprite = atlas.hudGrenade,
+                        subTag = strings.fragLabel,
+                        sizeDp = btnSizeDp,
+                        modifier = Modifier.testTag("grenade_button")
+                    ) { grenadeQueued = true }
+                }
             }
         }
 
@@ -1956,8 +2214,8 @@ fun CombatScreen(
             }
         }
 
-        // 6. Free Fire Horizontal Diagonal-Streak Pause Overlay (matching screenshot 210009)
-        if (isPaused) {
+        // 6. Free Fire Horizontal Diagonal-Streak Pause Overlay + Customize HUD trigger
+        if (isPaused && !showHudCustomizerInMatch) {
             FfModalOverlayStrip(
                 title = strings.pauseTitle,
                 message = if (isArabic) "هل ترغب في مواصلة القتال أم المغادرة إلى الردهة؟" else "Resume combat or return to the SENO lobby?",
@@ -1966,7 +2224,42 @@ fun CombatScreen(
                 confirmTestTag = "resume_match_button",
                 cancelTestTag = "abort_match_button",
                 onConfirm = { isPaused = false },
-                onCancel = onExitToLobby
+                onCancel = onExitToLobby,
+                extraContent = {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0x99121622))
+                            .border(1.dp, FfGoldPrimary.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                            .clickable { showHudCustomizerInMatch = true }
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .testTag("pause_customize_hud_btn"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Default.Gamepad, contentDescription = null, tint = FfGoldBright, modifier = Modifier.size(20.dp))
+                        Text(
+                            text = strings.customizeHudBtn,
+                            color = FfGoldBright,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            )
+        }
+
+        if (showHudCustomizerInMatch) {
+            HudCustomizerOverlay(
+                settings = settings,
+                atlas = atlas,
+                strings = strings,
+                onSaveOverrides = { map ->
+                    onSaveHudOverrides(map)
+                },
+                onResetOverrides = onResetHudOverrides,
+                onClose = { showHudCustomizerInMatch = false }
             )
         }
 
@@ -2143,20 +2436,23 @@ fun CombatScreen(
                                         groundY = pGroundY,
                                         dodgeTimer = 0f,
                                         isFlying = false,
-                                        outfitId = config.outfitId
+                                        outfitId = config.outfitId,
+                                        deathProgress = if (isVictory) 0f else 1f
                                     )
-                                    drawHeldTacticalWeapon(
-                                        weapon = world.activeWeapon,
-                                        weaponSkinId = config.weaponSkinId,
-                                        shoulderX = pX,
-                                        shoulderY = pGroundY - 99f,
-                                        aimAngle = -0.05f,
-                                        recoilOffset = 0f,
-                                        muzzleFlashActive = false,
-                                        atlas = atlas,
-                                        characterId = config.characterId,
-                                        isCombatAiming = false
-                                    )
+                                    if (isVictory) {
+                                        drawHeldTacticalWeapon(
+                                            weapon = world.activeWeapon,
+                                            weaponSkinId = config.weaponSkinId,
+                                            shoulderX = pX,
+                                            shoulderY = pGroundY - 99f,
+                                            aimAngle = -0.05f,
+                                            recoilOffset = 0f,
+                                            muzzleFlashActive = false,
+                                            atlas = atlas,
+                                            characterId = config.characterId,
+                                            isCombatAiming = false
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -2290,187 +2586,6 @@ private fun FfResultStatTile(label: String, value: String, color: Color, modifie
     ) {
         Text(value, color = color, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, fontFamily = RajdhaniFontFamily)
         Text(label, color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp)
-    }
-}
-
-@Composable
-private fun VirtualJoystickPad(
-    label: String,
-    accent: Color,
-    sizeDp: Int = 96,
-    baseSprite: SpriteSheetSpec? = null,
-    knobSprite: SpriteSheetSpec? = null,
-    modifier: Modifier = Modifier,
-    onVector: (Float, Float, Float) -> Unit,
-    onRelease: () -> Unit
-) {
-    var knobOffset by remember { mutableStateOf(Offset.Zero) }
-    Box(
-        modifier = modifier
-            .size(sizeDp.dp)
-            .clip(CircleShape)
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0x22FFFFFF), Color(0x550B0E16))
-                )
-            )
-            .border(if (baseSprite != null) 0.8.dp else 1.4.dp, accent.copy(alpha = 0.45f), CircleShape)
-            .pointerInput(Unit) {
-                val maxR = (size.width / 2f - 20f).coerceAtLeast(10f)
-                detectDragGestures(
-                    onDragEnd = {
-                        knobOffset = Offset.Zero
-                        onRelease()
-                    },
-                    onDragCancel = {
-                        knobOffset = Offset.Zero
-                        onRelease()
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        val next = knobOffset + dragAmount
-                        val len = next.getDistance().coerceAtLeast(0.001f)
-                        knobOffset = if (len > maxR) next * (maxR / len) else next
-                        val nx = (knobOffset.x / maxR).coerceIn(-1f, 1f)
-                        val ny = (knobOffset.y / maxR).coerceIn(-1f, 1f)
-                        val mag = (len / maxR).coerceIn(0f, 1f)
-                        onVector(nx, ny, mag)
-                    }
-                )
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        if (baseSprite != null) {
-            Image(
-                bitmap = baseSprite.bitmap,
-                contentDescription = label,
-                contentScale = ContentScale.Fit,
-                alpha = 0.85f,
-                modifier = Modifier.fillMaxSize().padding(3.dp)
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .size((sizeDp - 26).dp)
-                    .border(1.dp, accent.copy(alpha = 0.18f), CircleShape)
-            )
-            Text(label, style = MaterialTheme.typography.labelSmall, color = accent.copy(alpha = 0.45f))
-        }
-        val knobSize = (sizeDp * 0.36f).roundToInt().coerceIn(34, 52)
-        if (knobSprite != null) {
-            Image(
-                bitmap = knobSprite.bitmap,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .absoluteOffset { IntOffset(knobOffset.x.roundToInt(), knobOffset.y.roundToInt()) }
-                    .size(knobSize.dp)
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .absoluteOffset { IntOffset(knobOffset.x.roundToInt(), knobOffset.y.roundToInt()) }
-                    .size(knobSize.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.85f))
-                    .border(2.dp, Color.White.copy(alpha = 0.85f), CircleShape)
-            )
-        }
-    }
-}
-
-@Composable
-private fun TacticalChipBtn(
-    label: String,
-    active: Boolean,
-    sprite: SpriteSheetSpec? = null,
-    sizeDp: Int = 48,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(sizeDp.coerceAtLeast(48).dp)
-            .clip(CircleShape)
-            .background(if (active) FfGoldPrimary else FfGlassDark)
-            .border(1.2.dp, if (active) Color.White else FfGlassBorder, CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        if (sprite != null) {
-            Image(
-                bitmap = sprite.bitmap,
-                contentDescription = label,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size((sizeDp * 0.68f).roundToInt().dp)
-            )
-        } else {
-            Text(
-                text = label,
-                fontSize = 9.sp,
-                color = if (active) ObsidianNight else Color.White,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
-@Composable
-private fun ActionCircleBtn(
-    label: String,
-    accent: Color,
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    sprite: SpriteSheetSpec? = null,
-    subTag: String? = null,
-    sizeDp: Int = 48,
-    active: Boolean = false,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(sizeDp.coerceAtLeast(48).dp)
-            .clip(CircleShape)
-            .background(if (active) accent.copy(alpha = 0.25f) else FfGlassDark)
-            .border(1.2.dp, accent.copy(alpha = 0.72f), CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        if (sprite != null) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                Image(
-                    bitmap = sprite.bitmap,
-                    contentDescription = subTag ?: label,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size((sizeDp * 0.68f).roundToInt().dp)
-                )
-                if (label.length <= 3 && label.all { it.isDigit() }) {
-                    Text(
-                        text = label,
-                        fontSize = 9.sp,
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 5.dp, bottom = 3.dp)
-                    )
-                }
-            }
-        } else if (icon != null) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(icon, contentDescription = subTag ?: label, tint = accent, modifier = Modifier.size(18.dp))
-                if (label.length <= 3) {
-                    Text(label, fontSize = 8.sp, color = Color.White, fontWeight = FontWeight.ExtraBold)
-                }
-            }
-        } else {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(label, fontSize = 10.sp, color = accent, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                if (!subTag.isNullOrBlank()) {
-                    Text(subTag, fontSize = 7.sp, color = Color.White.copy(alpha = 0.7f), maxLines = 1)
-                }
-            }
-        }
     }
 }
 

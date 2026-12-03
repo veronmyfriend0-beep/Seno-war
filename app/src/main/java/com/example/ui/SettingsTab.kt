@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.ControlHandedness
 import com.example.data.GameSettings
 import com.example.data.GraphicsQuality
@@ -97,7 +98,8 @@ fun SettingsTab(
     onAimAssist: (Boolean) -> Unit,
     onCameraSmoothing: (Float) -> Unit,
     onSignOut: () -> Unit,
-    onApplyNotify: () -> Unit = {}
+    onApplyNotify: () -> Unit = {},
+    onOpenHudCustomizer: () -> Unit = {}
 ) {
     var activeCat by remember { mutableIntStateOf(0) } // 0=Graphics, 1=Controls, 2=Sensitivity, 3=Audio, 4=Language & Account
 
@@ -281,6 +283,25 @@ fun SettingsTab(
                                     valueRange = 0.35f..1f,
                                     colors = ffSliderColors(),
                                     modifier = Modifier.testTag("settings_opacity_slider")
+                                )
+                            }
+                        }
+
+                        FfSettingsRowBox {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(strings.customizeHudBtn, style = MaterialTheme.typography.titleSmall, color = FfGoldBright, fontWeight = FontWeight.ExtraBold)
+                                    Text(strings.dragHintLabel, fontSize = 11.sp, color = TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                FfGoldActionButton(
+                                    text = strings.hudTestModeLabel,
+                                    height = 48.dp,
+                                    onClick = onOpenHudCustomizer,
+                                    modifier = Modifier.testTag("settings_customize_hud_btn")
                                 )
                             }
                         }

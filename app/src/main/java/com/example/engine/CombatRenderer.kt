@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -418,7 +419,8 @@ fun DrawScope.drawTacticalLootPickup(
         LootType.COIN -> drawImage(
             atlas.coin.bitmap,
             dstOffset = androidx.compose.ui.unit.IntOffset((loot.x - 18f).toInt(), (bobY - 18f).toInt()),
-            dstSize = androidx.compose.ui.unit.IntSize(36, 36)
+            dstSize = androidx.compose.ui.unit.IntSize(36, 36),
+            filterQuality = FilterQuality.High
         )
         LootType.HEART -> {
             val medSpec = atlas.medkitBox ?: atlas.heart
@@ -428,7 +430,8 @@ fun DrawScope.drawTacticalLootPickup(
             drawImage(
                 medSpec.bitmap,
                 dstOffset = androidx.compose.ui.unit.IntOffset((loot.x - w / 2f).toInt(), (bobY - h / 2f).toInt()),
-                dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt())
+                dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt()),
+                filterQuality = FilterQuality.High
             )
         }
         LootType.ARMOR -> {
@@ -440,7 +443,8 @@ fun DrawScope.drawTacticalLootPickup(
                 drawImage(
                     helmetSpec.bitmap,
                     dstOffset = androidx.compose.ui.unit.IntOffset((loot.x - w / 2f).toInt(), (bobY - h / 2f).toInt()),
-                    dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt())
+                    dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt()),
+                    filterQuality = FilterQuality.High
                 )
             } else {
                 drawCircle(CyberCyan, radius = 16f, center = Offset(loot.x, bobY))
@@ -456,7 +460,8 @@ fun DrawScope.drawTacticalLootPickup(
                 drawImage(
                     fuelSpec.bitmap,
                     dstOffset = androidx.compose.ui.unit.IntOffset((loot.x - w / 2f).toInt(), (bobY - h / 2f).toInt()),
-                    dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt())
+                    dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt()),
+                    filterQuality = FilterQuality.High
                 )
             } else {
                 drawRoundRect(
@@ -478,7 +483,8 @@ fun DrawScope.drawTacticalLootPickup(
                 drawImage(
                     ammoSpec.bitmap,
                     dstOffset = androidx.compose.ui.unit.IntOffset((loot.x - w / 2f).toInt(), (bobY - h / 2f).toInt()),
-                    dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt())
+                    dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt()),
+                    filterQuality = FilterQuality.High
                 )
             } else {
                 drawRect(CommandGold, Offset(loot.x - 14f, bobY - 10f), Size(28f, 20f))
@@ -504,7 +510,8 @@ fun DrawScope.drawTacticalLootPickup(
                     drawImage(
                         wpnSpec.bitmap,
                         dstOffset = androidx.compose.ui.unit.IntOffset((-targetW / 2f).toInt(), (-targetH / 2f).toInt()),
-                        dstSize = androidx.compose.ui.unit.IntSize(targetW.toInt(), targetH.toInt())
+                        dstSize = androidx.compose.ui.unit.IntSize(targetW.toInt(), targetH.toInt()),
+                        filterQuality = FilterQuality.High
                     )
                 }
             } else {
@@ -532,74 +539,93 @@ fun DrawScope.drawPlayableCharacter(
     colorFilter: ColorFilter? = null,
     outfitId: String = "",
     hasGun: Boolean = true,
-    isFiring: Boolean = false
+    isFiring: Boolean = false,
+    deathProgress: Float = 0.85f
 ) {
     // Grounded elliptical shadow scaling with altitude
     val altitude = (groundY - feetY).coerceAtLeast(0f)
     val shadowScale = (1f - altitude / 420f).coerceIn(0.35f, 1f)
-    drawGroundShadow(feetX, if (onGround) feetY else groundY, 38f * shadowScale, 0.36f * shadowScale)
+    val defeatFactor = if (animState == PlayerAnimState.DEFEAT) deathProgress.coerceIn(0.1f, 1f) else 0f
+    drawGroundShadow(
+        cx = feetX + (if (facingRight) -18f else 18f) * defeatFactor,
+        groundY = if (onGround) feetY else groundY,
+        radiusX = (38f + 22f * defeatFactor) * shadowScale,
+        alpha = 0.36f * shadowScale
+    )
 
-    // Mini-Militia style tactical Jetpack mounted behind character
+    // Mini-Militia style tactical Jetpack mounted behind character (hidden when collapsed flat)
     val backDir = if (facingRight) -1f else 1f
-    val jetOffsetY = when (animState) {
-        PlayerAnimState.CRAWL -> -42f
-        PlayerAnimState.CROUCH -> -68f
-        else -> -96f
-    }
-    val jetX = feetX + backDir * 24f
-    val jetY = feetY + jetOffsetY
-    drawRoundRect(
-        color = Color(0xFF1E293B).copy(alpha = alpha),
-        topLeft = Offset(jetX - 9f, jetY - 16f),
-        size = Size(18f, 34f),
-        cornerRadius = CornerRadius(5f, 5f)
-    )
-    drawRect(
-        color = CyberCyan.copy(alpha = 0.85f * alpha),
-        topLeft = Offset(jetX - 5f, jetY - 10f),
-        size = Size(10f, 18f)
-    )
-    if (isFlying) {
-        val flameLen = 22f + abs(sin(animTimer * 36f)) * 18f
-        drawOval(
-            color = CyberCyan.copy(alpha = 0.88f),
-            topLeft = Offset(jetX - 7f, jetY + 18f),
-            size = Size(14f, flameLen)
+    if (animState != PlayerAnimState.DEFEAT) {
+        val jetOffsetY = when (animState) {
+            PlayerAnimState.CRAWL -> -42f
+            PlayerAnimState.CROUCH -> -68f
+            else -> -96f
+        }
+        val jetX = feetX + backDir * 24f
+        val jetY = feetY + jetOffsetY
+        drawRoundRect(
+            color = Color(0xFF1E293B).copy(alpha = alpha),
+            topLeft = Offset(jetX - 9f, jetY - 16f),
+            size = Size(18f, 34f),
+            cornerRadius = CornerRadius(5f, 5f)
         )
-        drawOval(
-            color = CommandGold.copy(alpha = 0.95f),
-            topLeft = Offset(jetX - 4f, jetY + 18f),
-            size = Size(8f, flameLen * 0.55f)
+        drawRect(
+            color = CyberCyan.copy(alpha = 0.85f * alpha),
+            topLeft = Offset(jetX - 5f, jetY - 10f),
+            size = Size(10f, 18f)
         )
+        if (isFlying) {
+            val flameLen = 22f + abs(sin(animTimer * 36f)) * 18f
+            drawOval(
+                color = CyberCyan.copy(alpha = 0.88f),
+                topLeft = Offset(jetX - 7f, jetY + 18f),
+                size = Size(14f, flameLen)
+            )
+            drawOval(
+                color = CommandGold.copy(alpha = 0.95f),
+                topLeft = Offset(jetX - 4f, jetY + 18f),
+                size = Size(8f, flameLen * 0.55f)
+            )
+        }
     }
 
-    // Smooth 360° roll rotation when dodging or recoil flinch when HURT
+    // Smooth 360° roll rotation when dodging, recoil flinch when HURT, or feet-pivoted collapse when DEFEAT
+    val collapseDeg = if (animState == PlayerAnimState.DEFEAT) {
+        (if (facingRight) -84f else 84f) * defeatFactor
+    } else 0f
     val rollDeg = when {
         dodgeTimer > 0f -> {
             val progress = 1f - (dodgeTimer / 0.30f).coerceIn(0f, 1f)
             (if (facingRight) 360f else -360f) * progress
         }
+        animState == PlayerAnimState.DEFEAT -> collapseDeg
         animState == PlayerAnimState.HURT -> if (facingRight) -11f else 11f
         else -> 0f
     }
+    val pivotAtFeet = animState == PlayerAnimState.DEFEAT && dodgeTimer <= 0f
 
-    val effectiveFilter = if (animState == PlayerAnimState.HURT && colorFilter == null) {
-        ColorFilter.tint(Color(0x55FF3B30), androidx.compose.ui.graphics.BlendMode.SrcAtop)
-    } else colorFilter
+    val effectiveFilter = when {
+        colorFilter != null -> colorFilter
+        animState == PlayerAnimState.HURT -> ColorFilter.tint(Color(0x55FF3B30), androidx.compose.ui.graphics.BlendMode.SrcAtop)
+        animState == PlayerAnimState.DEFEAT -> ColorFilter.tint(Color(0x440B0F19), androidx.compose.ui.graphics.BlendMode.SrcAtop)
+        else -> null
+    }
+    val idleBreathScale = 1f + sin(animTimer * 3.4f) * 0.012f
+    val defeatAlpha = if (animState == PlayerAnimState.DEFEAT) alpha * (1f - defeatFactor * 0.25f) else alpha
 
     if (characterId == CharacterId.SEDO) {
+        val isMoving = abs(vx) > 20f
+        // Keep body sheet clean whenever hasGun=true so drawHeldTacticalWeapon renders the single armed grip without duplicate guns!
         val (sheet, frameIdx) = when {
-            isFlying -> atlas.sFly to (animTimer * 10f).toInt()
-            animState == PlayerAnimState.MELEE -> atlas.sMelee to (animTimer * 12f).toInt()
-            hasGun && isFiring && (animState == PlayerAnimState.IDLE || animState == PlayerAnimState.RUN) ->
-                atlas.sGun to (animTimer * 10f).toInt()
-            animState == PlayerAnimState.IDLE || animState == PlayerAnimState.VICTORY ||
-                animState == PlayerAnimState.DEFEAT || animState == PlayerAnimState.HURT ->
-                (if (hasGun && isFiring) atlas.sRifle else atlas.sIdle) to (animTimer * 5f).toInt()
+            isFlying -> atlas.sFly to (3 + ((animTimer * 10f).toInt() % 5))
+            animState == PlayerAnimState.MELEE -> atlas.sMelee to (animTimer * 14f).toInt()
+            animState == PlayerAnimState.DEFEAT -> atlas.sIdle to 0
+            animState == PlayerAnimState.IDLE || animState == PlayerAnimState.VICTORY || animState == PlayerAnimState.HURT ->
+                atlas.sIdle to ((animTimer * 3.2f).toInt() % atlas.sIdle.frames)
             animState == PlayerAnimState.RUN ->
-                (if (abs(vx) < 230f) atlas.sWalk else atlas.sRun) to (animTimer * max(7f, abs(vx) / 21f)).toInt()
+                (if (abs(vx) < 225f) atlas.sWalk else atlas.sRun) to (animTimer * max(6.8f, abs(vx) / 23f)).toInt()
             animState == PlayerAnimState.SPRINT || animState == PlayerAnimState.DODGE_ROLL ->
-                atlas.sRun to (animTimer * max(9f, abs(vx) / 18f)).toInt()
+                atlas.sRun to (animTimer * max(9f, abs(vx) / 19f)).toInt()
             animState == PlayerAnimState.JUMP -> {
                 val f = when {
                     vy < -420f -> 0
@@ -609,9 +635,19 @@ fun DrawScope.drawPlayableCharacter(
                 }
                 atlas.sJump to f
             }
-            animState == PlayerAnimState.FALL -> atlas.sFall to (animTimer * 8f).toInt()
-            animState == PlayerAnimState.CROUCH -> atlas.sCrouch to (animTimer * 10f).toInt()
-            else -> atlas.sCrawl to (animTimer * 8f).toInt()
+            animState == PlayerAnimState.FALL -> atlas.sFall to ((animTimer * 7f).toInt() % atlas.sFall.frames)
+            animState == PlayerAnimState.CROUCH -> {
+                val f = if (isMoving) 1 + ((animTimer * 5.5f).toInt() % 3) else 1
+                atlas.sCrouch to f
+            }
+            else -> {
+                val f = if (isMoving) 4 + ((animTimer * 7.5f).toInt() % 4) else 5
+                atlas.sCrawl to f
+            }
+        }
+        val scaleY = when {
+            animState == PlayerAnimState.IDLE || animState == PlayerAnimState.VICTORY -> idleBreathScale
+            else -> 1f
         }
         drawSpriteFrameFeetAnchored(
             sheet = sheet,
@@ -621,28 +657,51 @@ fun DrawScope.drawPlayableCharacter(
             targetHeightPx = 204f,
             facingRight = facingRight,
             sourceFacesLeft = false,
-            alpha = alpha,
+            alpha = defeatAlpha,
+            scaleYFactor = scaleY,
             rotationDeg = rollDeg,
+            pivotAtFeet = pivotAtFeet,
             colorFilter = effectiveFilter
         )
     } else {
         // MNO uses unified 360x360 right-facing sprite sheets matching SEDO across every combat stance
+        val isMoving = abs(vx) > 20f
         val (sheet, frameIdx) = when {
-            animState == PlayerAnimState.MELEE -> atlas.mnoFight to (animTimer * 12f).toInt()
-            hasGun && isFiring && (animState == PlayerAnimState.IDLE || animState == PlayerAnimState.RUN) ->
-                atlas.mnoGun to (animTimer * 10f).toInt()
-            animState == PlayerAnimState.IDLE || animState == PlayerAnimState.VICTORY ||
-                animState == PlayerAnimState.DEFEAT || animState == PlayerAnimState.HURT ->
-                atlas.mnoIdle to (animTimer * 5f).toInt()
+            animState == PlayerAnimState.MELEE -> atlas.mnoFight to (animTimer * 14f).toInt()
+            animState == PlayerAnimState.DEFEAT -> atlas.mnoIdle to 0
+            animState == PlayerAnimState.IDLE || animState == PlayerAnimState.VICTORY || animState == PlayerAnimState.HURT ->
+                atlas.mnoIdle to 0
             animState == PlayerAnimState.RUN ->
-                (if (abs(vx) < 230f) atlas.mnoWalk else atlas.mnoRun) to (animTimer * max(7f, abs(vx) / 21f)).toInt()
+                (if (abs(vx) < 225f) atlas.mnoWalk else atlas.mnoRun) to (animTimer * max(6.8f, abs(vx) / 23f)).toInt()
             animState == PlayerAnimState.SPRINT || animState == PlayerAnimState.DODGE_ROLL ->
-                atlas.mnoRun to (animTimer * max(9f, abs(vx) / 18f)).toInt()
-            animState == PlayerAnimState.JUMP || animState == PlayerAnimState.FALL ->
-                atlas.mnoJump to (animTimer * 9f).toInt()
-            else -> atlas.mnoCrouch to (animTimer * 10f).toInt()
+                atlas.mnoRun to (animTimer * max(9f, abs(vx) / 19f)).toInt()
+            animState == PlayerAnimState.JUMP || animState == PlayerAnimState.FALL -> {
+                val jf = when {
+                    vy < -360f -> 1
+                    vy < -140f -> 2
+                    vy < 40f -> 4
+                    vy < 260f -> 5
+                    else -> 6
+                }
+                atlas.mnoJump to jf
+            }
+            animState == PlayerAnimState.CROUCH -> {
+                val cf = if (isMoving) 1 + ((animTimer * 5.5f).toInt() % 3) else 1
+                atlas.mnoCrouch to cf
+            }
+            else -> {
+                val cf = if (isMoving) 1 + ((animTimer * 7f).toInt() % 3) else 2
+                atlas.mnoCrouch to cf
+            }
         }
-        val scaleY = if (animState == PlayerAnimState.CRAWL) 0.70f else 1f
+        val scaleY = when {
+            animState == PlayerAnimState.CRAWL -> 0.68f
+            animState == PlayerAnimState.IDLE || animState == PlayerAnimState.VICTORY -> idleBreathScale
+            else -> 1f
+        }
+        val effectiveRot = if (animState == PlayerAnimState.CRAWL && rollDeg == 0f) {
+            if (facingRight) 10f else -10f
+        } else rollDeg
         drawSpriteFrameFeetAnchored(
             sheet = sheet,
             frameIndex = frameIdx,
@@ -651,27 +710,34 @@ fun DrawScope.drawPlayableCharacter(
             targetHeightPx = 204f,
             facingRight = facingRight,
             sourceFacesLeft = false,
-            alpha = alpha,
+            alpha = defeatAlpha,
             scaleYFactor = scaleY,
-            rotationDeg = rollDeg,
+            rotationDeg = effectiveRot,
+            pivotAtFeet = pivotAtFeet,
             colorFilter = effectiveFilter
         )
     }
 
     // Synchronized custom outfit overlay rendered accurately on both local & remote characters
     if (outfitId.isNotBlank() && dodgeTimer <= 0f) {
-        drawOutfitVisualLayer(
-            atlas = atlas,
-            outfitId = outfitId,
-            characterId = characterId,
-            animState = animState,
-            animTimer = animTimer,
-            vx = vx,
-            feetX = feetX,
-            feetY = feetY,
-            facingRight = facingRight,
-            alpha = alpha
-        )
+        withTransform({
+            if (collapseDeg != 0f) {
+                rotate(degrees = collapseDeg, pivot = Offset(feetX, feetY))
+            }
+        }) {
+            drawOutfitVisualLayer(
+                atlas = atlas,
+                outfitId = outfitId,
+                characterId = characterId,
+                animState = animState,
+                animTimer = animTimer,
+                vx = vx,
+                feetX = feetX,
+                feetY = feetY,
+                facingRight = facingRight,
+                alpha = defeatAlpha
+            )
+        }
     }
 }
 
@@ -697,8 +763,8 @@ private fun DrawScope.drawOutfitVisualLayer(
     if (outfitSpec != null) {
         val isJacketOnly = outfitId.startsWith("outfit_mno_jacket_") || outfitId == "outfit_mno_hoodie_purple"
         val isMoving = abs(vx) > 20f
-        val walkBob = if (isMoving) sin(animTimer * 12f) * 2.4f else sin(animTimer * 4f) * 0.9f
-        val leanDeg = if (isMoving) dir * 3.5f else 0f
+        val walkBob = if (isMoving) sin(animTimer * 12f) * 2.2f else sin(animTimer * 3.4f) * 1.1f
+        val leanDeg = if (isMoving) dir * 3.2f else 0f
 
         val targetH = if (isJacketOnly) {
             70f * stanceScaleY * charScale
@@ -729,7 +795,8 @@ private fun DrawScope.drawOutfitVisualLayer(
                 image = outfitSpec.bitmap,
                 dstOffset = androidx.compose.ui.unit.IntOffset((-targetW / 2f).toInt(), (-targetH / 2f).toInt()),
                 dstSize = androidx.compose.ui.unit.IntSize(targetW.toInt().coerceAtLeast(1), targetH.toInt().coerceAtLeast(1)),
-                alpha = 0.95f * alpha
+                alpha = 0.96f * alpha,
+                filterQuality = FilterQuality.High
             )
         }
         return
@@ -929,7 +996,10 @@ fun DrawScope.drawHeldTacticalWeapon(
     muzzleFlashActive: Boolean,
     atlas: SpriteAtlas? = null,
     characterId: CharacterId = CharacterId.SEDO,
-    isCombatAiming: Boolean = true
+    isCombatAiming: Boolean = true,
+    isReloading: Boolean = false,
+    reloadProgress: Float = 0f,
+    adsActive: Boolean = false
 ) {
     val skinAccent = when (weaponSkinId) {
         "obsidian_carbon" -> Color(0xFF64748B)
@@ -943,11 +1013,16 @@ fun DrawScope.drawHeldTacticalWeapon(
     val sleeveCol = if (characterId == CharacterId.MNO) Color(0xFF282034) else Color(0xFF1E293B)
     val gloveCol = Color(0xFF111827)
     val effectiveAimAngle = if (isCombatAiming) aimAngle else aimAngle + 0.16f
-    val aimDeg = effectiveAimAngle * 180f / PI.toFloat()
     val facingLeft = cos(effectiveAimAngle) < 0f
-    // Offset joint slightly forward so weapon stock tucks into shoulder cleanly instead of floating detached
-    val jointX = shoulderX + if (facingLeft) -4f else 4f
-    val jointY = shoulderY + if (characterId == CharacterId.MNO) 2f else 0f
+    val reloadTiltDeg = if (isReloading) {
+        val phase = sin(reloadProgress.coerceIn(0f, 1f) * PI.toFloat())
+        (if (facingLeft) 28f else -28f) * phase
+    } else 0f
+    val aimDeg = effectiveAimAngle * 180f / PI.toFloat() + reloadTiltDeg
+    // Offset joint slightly forward so weapon stock tucks into shoulder cleanly; tuck closer during ADS
+    val adsPull = if (adsActive) 2f else 0f
+    val jointX = shoulderX + (if (facingLeft) -4f + adsPull else 4f - adsPull)
+    val jointY = shoulderY + (if (characterId == CharacterId.MNO) 2f else 0f) - (if (adsActive) 2f else 0f)
     val pivot = Offset(jointX, jointY)
     val wpnSpec = atlas?.weaponSprite(weapon.id)
 
@@ -997,16 +1072,18 @@ fun DrawScope.drawHeldTacticalWeapon(
                     image = wpnSpec.bitmap,
                     dstOffset = androidx.compose.ui.unit.IntOffset(startX.toInt(), (jointY - drawH * 0.50f).toInt()),
                     dstSize = androidx.compose.ui.unit.IntSize(drawW.toInt(), drawH.toInt()),
-                    colorFilter = tintFilter
+                    colorFilter = tintFilter,
+                    filterQuality = FilterQuality.High
                 )
             }
 
-            // Gloved primary trigger hand & secondary support hand for two-handed firearms
+            // Gloved primary trigger hand & secondary support hand (drops toward mag well during reload)
             drawCircle(gloveCol, radius = 5.2f, center = Offset(gripX, gripY))
             drawCircle(skinAccent.copy(alpha = 0.7f), radius = 5.2f, center = Offset(gripX, gripY), style = Stroke(width = 1.4f))
             if (!weapon.isMelee && weapon.category != WeaponCategory.PISTOL) {
-                val foreHandX = startX + drawW * 0.56f
-                val foreHandY = jointY + 4f
+                val reloadDrop = if (isReloading) sin(reloadProgress.coerceIn(0f, 1f) * PI.toFloat()) * 13f else 0f
+                val foreHandX = startX + drawW * (if (isReloading) 0.42f else 0.56f)
+                val foreHandY = jointY + 4f + reloadDrop
                 drawLine(
                     color = sleeveCol,
                     start = Offset(jointX + 2f, jointY + 4f),

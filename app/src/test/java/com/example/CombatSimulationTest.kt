@@ -1,8 +1,15 @@
 package com.example
 
 import com.example.data.GraphicsQuality
+import com.example.data.HudButtonOverride
+import com.example.data.HudControlId
+import com.example.data.decodeHudOverrides
+import com.example.data.encodeHudOverrides
 import com.example.engine.CombatWorld
+import com.example.engine.DestructibleProp
 import com.example.engine.EnemyKind
+import com.example.engine.LootPickup
+import com.example.engine.LootType
 import com.example.engine.PlayerAnimState
 import com.example.engine.PlayerInputState
 import com.example.engine.SenoAudioEngine
@@ -13,6 +20,7 @@ import com.example.model.RoomEvent
 import com.example.model.RoomPlayer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -544,5 +552,96 @@ class CombatSimulationTest {
                 assertTrue("playerY must stay inside vertical bounds", world.playerY in world.skyCeilingY..world.tunnelFloorY)
             }
         }
+    }
+
+    @Test
+    fun adsModeTightensWeaponSpreadAndReloadProgressUpdates() {
+        val world = createRangeWorld(CharacterId.SEDO)
+        world.step(0.016f, PlayerInputState(adsActive = false))
+        val hipSpread = world.currentSpreadRadians()
+
+        world.step(0.016f, PlayerInputState(adsActive = true))
+        assertTrue(world.adsActive)
+        val adsSpread = world.currentSpreadRadians()
+        assertTrue("ADS should tighten spread (hip=$hipSpread, ads=$adsSpread)", adsSpread < hipSpread * 0.6f)
+
+        // Spend 2 rounds and trigger manual reload
+        world.step(0.016f, PlayerInputState(firing = true))
+        repeat(10) { world.step(0.016f, PlayerInputState()) }
+        world.step(0.016f, PlayerInputState(reloadTrigger = true))
+        assertTrue(world.reloadTimer > 0f)
+        repeat(8) { world.step(0.016f, PlayerInputState()) }
+        assertTrue("reloadProgress should advance smoothly between 0 and 1", world.reloadProgress in 0.01f..0.99f)
+    }
+
+    @Test
+    fun interactTriggerCollectsNearbyLootAndOpensNearbyCrate() {
+        val world = createRangeWorld(CharacterId.MNO)
+        world.loots.clear()
+        world.props.clear()
+
+        val initialCoins = world.coinsCollected
+        val loot = LootPickup(
+            id = 8801,
+            x = world.playerX + 125f,
+            y = world.playerY - 40f,
+            type = LootType.COIN,
+            amount = 50
+        )
+        world.loots.add(loot)
+        assertNotNull(world.findNearestInteractableHint(isArabic = false))
+
+        world.step(0.016f, PlayerInputState(interactTrigger = true))
+        assertTrue("Interact trigger should collect nearby loot within 195f", loot.collected)
+        assertEquals(initialCoins + 50, world.coinsCollected)
+
+        // Nearby crate opens on interactTrigger
+        val crate = DestructibleProp(
+            id = 8802,
+            x = world.playerX + 110f,
+            y = world.playerY - 64f,
+            w = 56f,
+            h = 64f,
+            hp = 40,
+            maxHp = 40,
+            isExplosiveBarrel = false
+        )
+        world.props.add(crate)
+        assertNotNull(world.findNearestInteractableHint(isArabic = true))
+        world.step(0.016f, PlayerInputState(interactTrigger = true))
+        assertTrue("Interact trigger should open nearby supply crate", crate.destroyed)
+    }
+
+    @Test
+    fun defeatSetsDefeatStateAndProgressesCollapseTimer() {
+        val world = createOnlineWorld(GameModeId.TEAM_DEATHMATCH, localUid = "alice")
+        world.armor = 0
+        world.applyPlayerDamage(200, attackerUid = "bob")
+        assertEquals(PlayerAnimState.DEFEAT, world.animState)
+        assertTrue(world.defeatAnimTimer > 0f)
+        val initialCollapse = world.defeatAnimTimer
+        repeat(15) { world.step(0.016f, PlayerInputState()) }
+        assertTrue("defeatAnimTimer should smoothly advance while downed", world.defeatAnimTimer > initialCollapse)
+    }
+
+    @Test
+    fun hudOverridesSerializationRoundTripAndClamping() {
+        val original = mapOf(
+            HudControlId.FIRE to HudButtonOverride(offsetX = 24.5f, offsetY = -18.25f, scale = 1.25f, alpha = 0.9f),
+            HudControlId.ADS_SCOPE to HudButtonOverride(offsetX = -999f, offsetY = 500f, scale = 3.0f, alpha = 0.05f),
+            HudControlId.INTERACT to HudButtonOverride(offsetX = 0f, offsetY = 12f, scale = 0.85f, alpha = 0.75f)
+        )
+        val encoded = encodeHudOverrides(original)
+        val decoded = decodeHudOverrides(encoded)
+        assertEquals(3, decoded.size)
+        assertEquals(24.5f, decoded.getValue(HudControlId.FIRE).offsetX, 0.01f)
+        assertEquals(-18.25f, decoded.getValue(HudControlId.FIRE).offsetY, 0.01f)
+        assertEquals(1.25f, decoded.getValue(HudControlId.FIRE).scale, 0.01f)
+        // Verify clamping bounds
+        val clampedAds = decoded.getValue(HudControlId.ADS_SCOPE)
+        assertEquals(-260f, clampedAds.offsetX, 0.01f)
+        assertEquals(260f, clampedAds.offsetY, 0.01f)
+        assertEquals(1.60f, clampedAds.scale, 0.01f)
+        assertEquals(0.30f, clampedAds.alpha, 0.01f)
     }
 }
