@@ -18,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.sqrt
 
 /**
@@ -29,7 +30,8 @@ import kotlin.math.sqrt
  */
 class SenoVoiceEngine(
     private val localUid: String,
-    private val onLocalVoiceFrame: (speaking: Boolean, audioB64: String, seq: Long) -> Unit
+    private val onLocalVoiceFrame: (speaking: Boolean, audioB64: String, seq: Long) -> Unit,
+    private val onCaptureError: ((String) -> Unit)? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -45,8 +47,9 @@ class SenoVoiceEngine(
     @Volatile
     private var micActive: Boolean = false
 
-    @Volatile
-    private var sequence: Long = 0L
+    private val sequenceCounter = AtomicLong(0L)
+
+    fun nextSequence(): Long = sequenceCounter.incrementAndGet()
 
     private val trackLock = Any()
     private val lastPlayedSeqByUid = mutableMapOf<String, Long>()
@@ -69,7 +72,8 @@ class SenoVoiceEngine(
                 if (minBuf <= 0) {
                     Log.w("SenoVoiceEngine", "AudioRecord buffer unavailable: $minBuf")
                     micActive = false
-                    onLocalVoiceFrame(false, "", ++sequence)
+                    onCaptureError?.invoke("Microphone hardware unavailable")
+                    onLocalVoiceFrame(false, "", nextSequence())
                     return@launch
                 }
                 val bufferBytes = maxOf(minBuf * 2, FRAME_SAMPLES * 4)
@@ -94,7 +98,8 @@ class SenoVoiceEngine(
                 if (recorder.state != AudioRecord.STATE_INITIALIZED) {
                     Log.w("SenoVoiceEngine", "AudioRecord failed to initialize")
                     micActive = false
-                    onLocalVoiceFrame(false, "", ++sequence)
+                    onCaptureError?.invoke("Microphone initialization failed")
+                    onLocalVoiceFrame(false, "", nextSequence())
                     return@launch
                 }
 
@@ -146,14 +151,18 @@ class SenoVoiceEngine(
                         }
                         val b64 = Base64.encodeToString(ulawChunk, 0, offset, Base64.NO_WRAP)
                         wasSpeaking = true
-                        onLocalVoiceFrame(true, b64, ++sequence)
+                        onLocalVoiceFrame(true, b64, nextSequence())
                     } else if (wasSpeaking) {
                         wasSpeaking = false
-                        onLocalVoiceFrame(false, "", ++sequence)
+                        onLocalVoiceFrame(false, "", nextSequence())
                     }
                 }
             } catch (t: Throwable) {
                 Log.w("SenoVoiceEngine", "Voice capture stopped: ${t.message}")
+                if (micActive) {
+                    micActive = false
+                    onCaptureError?.invoke(t.localizedMessage ?: "Voice capture interrupted")
+                }
             } finally {
                 runCatching { aec?.release() }
                 runCatching { ns?.release() }
@@ -203,7 +212,8 @@ class SenoVoiceEngine(
             if (localUid in pkt.blockedListenerUids) continue
 
             val lastSeq = lastPlayedSeqByUid[pkt.speakerUid] ?: -1L
-            if (pkt.seq <= lastSeq) continue
+            // Ignore stale/duplicate frames, but accept stream restarts where seq jumps back sharply (> 50)
+            if (pkt.seq <= lastSeq && (lastSeq - pkt.seq) <= 50L) continue
             lastPlayedSeqByUid[pkt.speakerUid] = pkt.seq
 
             val ulaw = runCatching { Base64.decode(pkt.audioB64, Base64.DEFAULT) }.getOrNull() ?: continue

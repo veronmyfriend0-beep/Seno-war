@@ -1,43 +1,43 @@
 {
   "s_idle": {
     "file": "s_idle.webp",
-    "width": 2348,
-    "height": 392,
+    "width": 1440,
+    "height": 360,
     "frames": 4,
-    "frameWidth": 587,
-    "frameHeight": 392
+    "frameWidth": 360,
+    "frameHeight": 360
   },
   "s_run": {
     "file": "s_run.webp",
-    "width": 4696,
-    "height": 392,
+    "width": 2880,
+    "height": 360,
     "frames": 8,
-    "frameWidth": 587,
-    "frameHeight": 392
+    "frameWidth": 360,
+    "frameHeight": 360
   },
   "s_jump": {
     "file": "s_jump.webp",
-    "width": 2348,
-    "height": 392,
-    "frames": 4,
-    "frameWidth": 587,
-    "frameHeight": 392
+    "width": 2880,
+    "height": 360,
+    "frames": 8,
+    "frameWidth": 360,
+    "frameHeight": 360
   },
   "s_crouch": {
     "file": "s_crouch.webp",
-    "width": 1174,
-    "height": 392,
-    "frames": 2,
-    "frameWidth": 587,
-    "frameHeight": 392
+    "width": 1440,
+    "height": 360,
+    "frames": 4,
+    "frameWidth": 360,
+    "frameHeight": 360
   },
   "s_fall": {
     "file": "s_fall.webp",
-    "width": 1174,
-    "height": 392,
-    "frames": 2,
-    "frameWidth": 587,
-    "frameHeight": 392
+    "width": 1440,
+    "height": 360,
+    "frames": 4,
+    "frameWidth": 360,
+    "frameHeight": 360
   },
   "m1": {
     "file": "m1.webp",
@@ -145,11 +145,11 @@
   },
   "s_crawl": {
     "file": "s_crawl.webp",
-    "width": 1174,
-    "height": 392,
-    "frames": 2,
-    "frameWidth": 587,
-    "frameHeight": 392
+    "width": 2880,
+    "height": 360,
+    "frames": 8,
+    "frameWidth": 360,
+    "frameHeight": 360
   },
   "mno_seq": {
     "file": "mno_seq.webp",
@@ -373,5 +373,448 @@
     "file": "weapons/gear_medkit.png",
     "width": 130,
     "height": 91
+  },
+  "s_walk": {
+    "file": "s_walk.webp",
+    "width": 2880,
+    "height": 360,
+    "frames": 8,
+    "frameWidth": 360,
+    "frameHeight": 360
+  },
+  "s_fly": {
+    "file": "s_fly.webp",
+    "width": 2880,
+    "height": 360,
+    "frames": 8,
+    "frameWidth": 360,
+    "frameHeight": 360
+  },
+  "s_gun": {
+    "file": "s_gun.webp",
+    "width": 2880,
+    "height": 360,
+    "frames": 8,
+    "frameWidth": 360,
+    "frameHeight": 360
+  },
+  "mno_idle": {
+    "file": "mno_idle.webp",
+    "width": 1440,
+    "height": 360,
+    "frames": 4,
+    "frameWidth": 360,
+    "frameHeight": 360
+  },
+  "mno_walk": {
+    "file": "mno_walk.webp",
+    "width": 2880,
+    "height": 360,
+    "frames": 8,
+    "frameWidth": 360,
+    "frameHeight": 360
+  },
+  "mno_run": {
+    "file": "mno_run.webp",
+    "width": 2880,
+    "height": 360,
+    "frames": 8,
+    "frameWidth": 360,
+    "frameHeight": 360
+  },
+  "mno_jump": {
+    "file": "mno_jump.webp",
+    "width": 2880,
+    "height": 360,
+    "frames": 8,
+    "frameWidth": 360,
+    "frameHeight": 360
+  },
+  "mno_crouch": {
+    "file": "mno_crouch.webp",
+    "width": 1440,
+    "height": 360,
+    "frames": 4,
+    "frameWidth": 360,
+    "frameHeight": 360
+  },
+  "mno_fight": {
+    "file": "mno_fight.webp",
+    "width": 2880,
+    "height": 360,
+    "frames": 8,
+    "frameWidth": 360,
+    "frameHeight": 360
+  },
+  "mno_gun": {
+    "file": "mno_gun.webp",
+    "width": 2880,
+    "height": 360,
+    "frames": 8,
+    "frameWidth": 360,
+    "frameHeight": 360
+  },
+  "enemy_veron": {
+    "file": "enemy_veron.webp",
+    "width": 3840,
+    "height": 320,
+    "frames": 12,
+    "frameWidth": 320,
+    "frameHeight": 320
+  },
+  "enemy_sharshabil": {
+    "file": "enemy_sharshabil.webp",
+    "width": 3840,
+    "height": 320,
+    "frames": 12,
+    "frameWidth": 320,
+    "frameHeight": 320
+  },
+  "enemy_sharshabil_2": {
+    "file": "enemy_sharshabil_2.webp",
+    "width": 3840,
+    "height": 320,
+    "frames": 12,
+    "frameWidth": 320,
+    "frameHeight": 320
+  },
+  "enemy_maskman": {
+    "file": "enemy_maskman.webp",
+    "width": 3840,
+    "height": 320,
+    "frames": 12,
+    "frameWidth": 320,
+    "frameHeight": 320
+  },
+  "enemy_maskman_elite": {
+    "file": "enemy_maskman_elite.webp",
+    "width": 3840,
+    "height": 320,
+    "frames": 12,
+    "frameWidth": 320,
+    "frameHeight": 320
+  },
+  "enemy_shadow_atk": {
+    "file": "enemy_shadow_atk.webp",
+    "width": 3840,
+    "height": 320,
+    "frames": 12,
+    "frameWidth": 320,
+    "frameHeight": 320
+  },
+  "enemy_shadow_run": {
+    "file": "enemy_shadow_run.webp",
+    "width": 2560,
+    "height": 320,
+    "frames": 8,
+    "frameWidth": 320,
+    "frameHeight": 320
+  },
+  "enemy_shadow_jump": {
+    "file": "enemy_shadow_jump.webp",
+    "width": 3840,
+    "height": 320,
+    "frames": 12,
+    "frameWidth": 320,
+    "frameHeight": 320
+  },
+  "s_rifle": {
+    "file": "s_rifle.webp",
+    "width": 2160,
+    "height": 360,
+    "frames": 6,
+    "frameWidth": 360,
+    "frameHeight": 360
+  },
+  "s_melee": {
+    "file": "s_melee.webp",
+    "width": 1800,
+    "height": 360,
+    "frames": 5,
+    "frameWidth": 360,
+    "frameHeight": 360
+  },
+  "s_parachute": {
+    "file": "s_parachute.webp",
+    "width": 1440,
+    "height": 360,
+    "frames": 4,
+    "frameWidth": 360,
+    "frameHeight": 360
+  },
+  "hud_joy_base": {
+    "file": "hud/hud_joy_base.png",
+    "width": 192,
+    "height": 192
+  },
+  "hud_sprint": {
+    "file": "hud/hud_sprint.png",
+    "width": 128,
+    "height": 128
+  },
+  "hud_prone": {
+    "file": "hud/hud_prone.png",
+    "width": 128,
+    "height": 128
+  },
+  "hud_crouch": {
+    "file": "hud/hud_crouch.png",
+    "width": 128,
+    "height": 128
+  },
+  "hud_backpack": {
+    "file": "hud/hud_backpack.png",
+    "width": 128,
+    "height": 128
+  },
+  "hud_grenade": {
+    "file": "hud/hud_grenade.png",
+    "width": 128,
+    "height": 128
+  },
+  "hud_fire": {
+    "file": "hud/hud_fire.png",
+    "width": 160,
+    "height": 160
+  },
+  "hud_aim": {
+    "file": "hud/hud_aim.png",
+    "width": 128,
+    "height": 128
+  },
+  "hud_scope_6x": {
+    "file": "hud/hud_scope_6x.png",
+    "width": 96,
+    "height": 96
+  },
+  "hud_jump": {
+    "file": "hud/hud_jump.png",
+    "width": 128,
+    "height": 128
+  },
+  "hud_settings": {
+    "file": "hud/hud_settings.png",
+    "width": 96,
+    "height": 96
+  },
+  "hud_speaker": {
+    "file": "hud/hud_speaker.png",
+    "width": 96,
+    "height": 96
+  },
+  "hud_mic": {
+    "file": "hud/hud_mic.png",
+    "width": 96,
+    "height": 96
+  },
+  "hud_joy_knob": {
+    "file": "hud/hud_joy_knob.png",
+    "width": 96,
+    "height": 96
+  },
+  "hud_medkit": {
+    "file": "hud/hud_medkit.png",
+    "width": 96,
+    "height": 96
+  },
+  "hud_sprint_chevrons": {
+    "file": "hud/hud_sprint_chevrons.png",
+    "width": 43,
+    "height": 64
+  },
+  "outfit_mascot_stitch": {
+    "file": "outfits/outfit_mascot_stitch.png",
+    "width": 122,
+    "height": 240
+  },
+  "outfit_mascot_donald": {
+    "file": "outfits/outfit_mascot_donald.png",
+    "width": 114,
+    "height": 240
+  },
+  "outfit_mascot_monkey": {
+    "file": "outfits/outfit_mascot_monkey.png",
+    "width": 112,
+    "height": 240
+  },
+  "outfit_mascot_gorilla": {
+    "file": "outfits/outfit_mascot_gorilla.png",
+    "width": 124,
+    "height": 240
+  },
+  "outfit_mascot_koko": {
+    "file": "outfits/outfit_mascot_koko.png",
+    "width": 123,
+    "height": 240
+  },
+  "outfit_seno_crimson_m": {
+    "file": "outfits/outfit_seno_crimson_m.png",
+    "width": 111,
+    "height": 240
+  },
+  "outfit_seno_crimson_f": {
+    "file": "outfits/outfit_seno_crimson_f.png",
+    "width": 174,
+    "height": 240
+  },
+  "outfit_seno_white_m": {
+    "file": "outfits/outfit_seno_white_m.png",
+    "width": 108,
+    "height": 240
+  },
+  "outfit_seno_white_f": {
+    "file": "outfits/outfit_seno_white_f.png",
+    "width": 177,
+    "height": 240
+  },
+  "outfit_seno_cyber_m": {
+    "file": "outfits/outfit_seno_cyber_m.png",
+    "width": 107,
+    "height": 240
+  },
+  "outfit_seno_cyber_f": {
+    "file": "outfits/outfit_seno_cyber_f.png",
+    "width": 186,
+    "height": 240
+  },
+  "outfit_seno_dragon_gold_m": {
+    "file": "outfits/outfit_seno_dragon_gold_m.png",
+    "width": 104,
+    "height": 240
+  },
+  "outfit_seno_dragon_gold_f": {
+    "file": "outfits/outfit_seno_dragon_gold_f.png",
+    "width": 171,
+    "height": 240
+  },
+  "outfit_seno_plasma_m": {
+    "file": "outfits/outfit_seno_plasma_m.png",
+    "width": 104,
+    "height": 240
+  },
+  "outfit_seno_plasma_f": {
+    "file": "outfits/outfit_seno_plasma_f.png",
+    "width": 168,
+    "height": 240
+  },
+  "outfit_seno_shadow_hoodie_m": {
+    "file": "outfits/outfit_seno_shadow_hoodie_m.png",
+    "width": 92,
+    "height": 240
+  },
+  "outfit_seno_shadow_hoodie_f": {
+    "file": "outfits/outfit_seno_shadow_hoodie_f.png",
+    "width": 155,
+    "height": 240
+  },
+  "outfit_seno_royal_gold_m": {
+    "file": "outfits/outfit_seno_royal_gold_m.png",
+    "width": 94,
+    "height": 240
+  },
+  "outfit_seno_royal_gold_f": {
+    "file": "outfits/outfit_seno_royal_gold_f.png",
+    "width": 155,
+    "height": 240
+  },
+  "outfit_seno_inferno_m": {
+    "file": "outfits/outfit_seno_inferno_m.png",
+    "width": 88,
+    "height": 240
+  },
+  "outfit_seno_inferno_f": {
+    "file": "outfits/outfit_seno_inferno_f.png",
+    "width": 142,
+    "height": 240
+  },
+  "outfit_mno_jacket_bunny": {
+    "file": "outfits/outfit_mno_jacket_bunny.png",
+    "width": 220,
+    "height": 200
+  },
+  "outfit_mno_jacket_cat": {
+    "file": "outfits/outfit_mno_jacket_cat.png",
+    "width": 203,
+    "height": 200
+  },
+  "outfit_mno_jacket_crimson": {
+    "file": "outfits/outfit_mno_jacket_crimson.png",
+    "width": 203,
+    "height": 200
+  },
+  "outfit_mno_jacket_cyber": {
+    "file": "outfits/outfit_mno_jacket_cyber.png",
+    "width": 191,
+    "height": 200
+  },
+  "outfit_mno_jacket_gold": {
+    "file": "outfits/outfit_mno_jacket_gold.png",
+    "width": 235,
+    "height": 200
+  },
+  "outfit_mno_hoodie_purple": {
+    "file": "outfits/outfit_mno_hoodie_purple.png",
+    "width": 244,
+    "height": 200
+  },
+  "outfit_mno_jacket_sakura": {
+    "file": "outfits/outfit_mno_jacket_sakura.png",
+    "width": 242,
+    "height": 200
+  },
+  "outfit_mno_jacket_mecha": {
+    "file": "outfits/outfit_mno_jacket_mecha.png",
+    "width": 198,
+    "height": 200
+  },
+  "outfit_mno_jacket_royal": {
+    "file": "outfits/outfit_mno_jacket_royal.png",
+    "width": 236,
+    "height": 200
+  },
+  "outfit_mno_jacket_oni": {
+    "file": "outfits/outfit_mno_jacket_oni.png",
+    "width": 241,
+    "height": 200
+  },
+  "outfit_mno_jacket_ice": {
+    "file": "outfits/outfit_mno_jacket_ice.png",
+    "width": 195,
+    "height": 200
+  },
+  "outfit_mno_dress_bunny_maid": {
+    "file": "outfits/outfit_mno_dress_bunny_maid.png",
+    "width": 195,
+    "height": 230
+  },
+  "outfit_mno_dress_dark_goth": {
+    "file": "outfits/outfit_mno_dress_dark_goth.png",
+    "width": 185,
+    "height": 230
+  },
+  "outfit_mno_dress_angel": {
+    "file": "outfits/outfit_mno_dress_angel.png",
+    "width": 202,
+    "height": 230
+  },
+  "outfit_mno_dress_purple_royal": {
+    "file": "outfits/outfit_mno_dress_purple_royal.png",
+    "width": 203,
+    "height": 230
+  },
+  "outfit_mno_dress_crimson_rose": {
+    "file": "outfits/outfit_mno_dress_crimson_rose.png",
+    "width": 219,
+    "height": 230
+  },
+  "outfit_mno_dress_panda": {
+    "file": "outfits/outfit_mno_dress_panda.png",
+    "width": 200,
+    "height": 230
+  },
+  "outfit_mno_dress_shark": {
+    "file": "outfits/outfit_mno_dress_shark.png",
+    "width": 196,
+    "height": 230
   }
 }

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,6 +79,10 @@ import com.example.ui.theme.CommandGold
 import com.example.ui.theme.CrimsonAlert
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.ElevatedPanel
+import com.example.ui.theme.FfGlassBorder
+import com.example.ui.theme.FfGlassDark
+import com.example.ui.theme.FfGlassDeep
+import com.example.ui.theme.FfGoldPrimary
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.SquadEmerald
 import com.example.ui.theme.TacticalSlate
@@ -123,7 +129,8 @@ fun AuthActiveModal(
             var draft by remember(settings.pendingCallsign) { mutableStateOf(settings.pendingCallsign) }
             AlertDialog(
                 onDismissRequest = onDismiss,
-                containerColor = TacticalSlate,
+                containerColor = FfGlassDeep,
+                shape = RoundedCornerShape(6.dp),
                 title = {
                     Text(strings.editCallsignTitle, color = CommandGold, fontWeight = FontWeight.ExtraBold)
                 },
@@ -152,7 +159,7 @@ fun AuthActiveModal(
                             onSaveCallsign(draft.trim())
                             onDismiss()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = CommandGold, contentColor = ObsidianNight),
+                        colors = ButtonDefaults.buttonColors(containerColor = FfGoldPrimary, contentColor = ObsidianNight),
                         modifier = Modifier.height(48.dp).testTag("auth_callsign_save")
                     ) {
                         Text(strings.saveLabel, fontWeight = FontWeight.Bold)
@@ -181,7 +188,8 @@ fun AuthActiveModal(
             }
             AlertDialog(
                 onDismissRequest = onDismiss,
-                containerColor = TacticalSlate,
+                containerColor = FfGlassDeep,
+                shape = RoundedCornerShape(6.dp),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.Explore, contentDescription = null, tint = CommandGold)
@@ -266,7 +274,7 @@ fun AuthActiveModal(
                             onSelectModeAndMap(tempMode, tempMapId)
                             onDismiss()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = CommandGold, contentColor = ObsidianNight),
+                        colors = ButtonDefaults.buttonColors(containerColor = FfGoldPrimary, contentColor = ObsidianNight),
                         modifier = Modifier.height(48.dp)
                     ) {
                         Text(strings.confirm, fontWeight = FontWeight.Bold)
@@ -283,7 +291,8 @@ fun AuthActiveModal(
         AuthModalType.SETTINGS -> {
             AlertDialog(
                 onDismissRequest = onDismiss,
-                containerColor = TacticalSlate,
+                containerColor = FfGlassDeep,
+                shape = RoundedCornerShape(6.dp),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.Settings, contentDescription = null, tint = CommandGold)
@@ -310,12 +319,15 @@ fun AuthActiveModal(
                         }
 
                         Text(strings.settingsGraphics, style = MaterialTheme.typography.labelMedium, color = CyberCyan)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(
-                                GraphicsQuality.LOW to strings.qualityLow,
-                                GraphicsQuality.MEDIUM to strings.qualityMedium,
-                                GraphicsQuality.HIGH to strings.qualityHigh
-                            ).forEach { (q, lbl) ->
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(
+                                listOf(
+                                    GraphicsQuality.LOW to strings.qualityLow,
+                                    GraphicsQuality.MEDIUM to strings.qualityMedium,
+                                    GraphicsQuality.HIGH to strings.qualityHigh,
+                                    GraphicsQuality.ULTRA to strings.qualityUltra
+                                )
+                            ) { (q, lbl) ->
                                 FilterChip(
                                     selected = settings.graphicsQuality == q,
                                     onClick = { onSelectGraphics(q) },
@@ -359,7 +371,7 @@ fun AuthActiveModal(
                 confirmButton = {
                     Button(
                         onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = CommandGold, contentColor = ObsidianNight),
+                        colors = ButtonDefaults.buttonColors(containerColor = FfGoldPrimary, contentColor = ObsidianNight),
                         modifier = Modifier.height(48.dp)
                     ) {
                         Text(strings.confirm, fontWeight = FontWeight.Bold)
@@ -432,7 +444,8 @@ fun AuthActiveModal(
 
             AlertDialog(
                 onDismissRequest = onDismiss,
-                containerColor = TacticalSlate,
+                containerColor = FfGlassDeep,
+                shape = RoundedCornerShape(6.dp),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(icon, contentDescription = null, tint = CommandGold)
@@ -466,7 +479,7 @@ fun AuthActiveModal(
                             onDismiss()
                             onTriggerGoogleSignIn()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = CommandGold, contentColor = ObsidianNight),
+                        colors = ButtonDefaults.buttonColors(containerColor = FfGoldPrimary, contentColor = ObsidianNight),
                         modifier = Modifier.height(48.dp)
                     ) {
                         Text(strings.signInToUnlock, fontWeight = FontWeight.Bold)
@@ -483,7 +496,8 @@ fun AuthActiveModal(
         AuthModalType.SUPPORT -> {
             AlertDialog(
                 onDismissRequest = onDismiss,
-                containerColor = TacticalSlate,
+                containerColor = FfGlassDeep,
+                shape = RoundedCornerShape(6.dp),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.HelpOutline, contentDescription = null, tint = CyberCyan)
@@ -534,7 +548,7 @@ fun AuthActiveModal(
                 confirmButton = {
                     Button(
                         onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = CommandGold, contentColor = ObsidianNight),
+                        colors = ButtonDefaults.buttonColors(containerColor = FfGoldPrimary, contentColor = ObsidianNight),
                         modifier = Modifier.height(48.dp)
                     ) {
                         Text(strings.confirm, fontWeight = FontWeight.Bold)
@@ -546,7 +560,8 @@ fun AuthActiveModal(
         AuthModalType.BRIEFING -> {
             AlertDialog(
                 onDismissRequest = onDismiss,
-                containerColor = TacticalSlate,
+                containerColor = FfGlassDeep,
+                shape = RoundedCornerShape(6.dp),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.SportsEsports, contentDescription = null, tint = CommandGold)
@@ -613,7 +628,7 @@ fun AuthActiveModal(
                 confirmButton = {
                     Button(
                         onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = CommandGold, contentColor = ObsidianNight),
+                        colors = ButtonDefaults.buttonColors(containerColor = FfGoldPrimary, contentColor = ObsidianNight),
                         modifier = Modifier.height(48.dp)
                     ) {
                         Text(strings.confirm, fontWeight = FontWeight.Bold)
@@ -642,13 +657,14 @@ fun AuthActiveModal(
             }
             AlertDialog(
                 onDismissRequest = onDismiss,
-                containerColor = TacticalSlate,
+                containerColor = FfGlassDeep,
+                shape = RoundedCornerShape(6.dp),
                 title = { Text(title, color = CommandGold, fontWeight = FontWeight.ExtraBold) },
                 text = { Text(body, style = MaterialTheme.typography.bodySmall, color = Color.White) },
                 confirmButton = {
                     Button(
                         onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = CommandGold, contentColor = ObsidianNight),
+                        colors = ButtonDefaults.buttonColors(containerColor = FfGoldPrimary, contentColor = ObsidianNight),
                         modifier = Modifier.height(48.dp)
                     ) {
                         Text(strings.confirm, fontWeight = FontWeight.Bold)

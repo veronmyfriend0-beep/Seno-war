@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import com.example.R
+import com.example.model.CosmeticType
 import com.example.model.FriendEntry
 import com.example.model.GameCatalog
 import com.example.model.GameModeId
@@ -19,6 +20,7 @@ import com.example.model.StoreItem
 import com.example.model.StoreTransaction
 import com.example.model.UserProfile
 import com.example.model.WeaponDef
+import com.example.model.WebRtcSignal
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -166,6 +168,12 @@ class SenoRepository(private val db: FirebaseFirestore) {
             .snapshots()
             .map { it.toObjects(RoomVoicePacket::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
 
+    fun observeWebRtcSignals(roomId: String): Flow<List<WebRtcSignal>> =
+        db.collection("rooms").document(roomId).collection("signals")
+            .whereEqualTo("roomId", roomId)
+            .snapshots()
+            .map { it.toObjects(WebRtcSignal::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+
     private fun com.google.firebase.Timestamp?.toNanos(): Long =
         if (this == null) Long.MAX_VALUE else seconds * 1_000_000_000L + nanoseconds
 
@@ -214,6 +222,7 @@ class SenoRepository(private val db: FirebaseFirestore) {
                     "userId" to uid,
                     "callsign" to cleanCallsign,
                     "selectedCharacter" to "SEDO",
+                    "characterChosenInitial" to false,
                     "selectedOutfit" to "sedo_desert_ops",
                     "selectedWeaponSkin" to "desert_gold",
                     "xp" to 0L,
@@ -227,7 +236,7 @@ class SenoRepository(private val db: FirebaseFirestore) {
                     "dailyStreak" to 0L,
                     "lastDailyClaimDay" to "",
                     "rankTier" to "BRONZE",
-                    "unlockedCosmetics" to listOf("sedo_desert_ops", "mno_shadow_rose", "desert_gold"),
+                    "unlockedCosmetics" to listOf("sedo_desert_ops", "mno_shadow_rose", "outfit_tactical_cadet", "desert_gold"),
                     "unlockedWeapons" to GameCatalog.starterWeapons,
                     "equippedWeapons" to GameCatalog.starterWeapons,
                     "completedAchievements" to emptyList<String>(),
@@ -298,6 +307,46 @@ class SenoRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun selectInitialCharacter(
+        userId: String,
+        characterId: String,
+        outfitId: String? = null
+    ): Result<Unit> {
+        val docPath = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            require(characterId in listOf("SEDO", "MNO"))
+            val defaultOutfit = if (characterId == "SEDO") "sedo_desert_ops" else "mno_shadow_rose"
+            val chosenOutfit = outfitId?.takeIf { id ->
+                val item = GameCatalog.itemById(id)
+                item != null && item.type == CosmeticType.OUTFIT &&
+                    (item.targetCharacter == null || item.targetCharacter.name == characterId)
+            } ?: defaultOutfit
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "selectedCharacter" to characterId,
+                    "selectedOutfit" to chosenOutfit,
+                    "characterChosenInitial" to true,
+                    "unlockedCosmetics" to FieldValue.arrayUnion(defaultOutfit, "outfit_tactical_cadet"),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            db.collection("leaderboard").document(uid).update(
+                mapOf(
+                    "selectedCharacter" to characterId,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun selectCharacter(userId: String, characterId: String, profile: UserProfile? = null): Result<Unit> {
         val docPath = "users/$userId"
         return try {
@@ -315,6 +364,7 @@ class SenoRepository(private val db: FirebaseFirestore) {
                 mapOf(
                     "selectedCharacter" to characterId,
                     "selectedOutfit" to nextOutfit,
+                    "characterChosenInitial" to true,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -361,38 +411,106 @@ class SenoRepository(private val db: FirebaseFirestore) {
             val uid = requireUserId()
             check(uid == userId)
             val today = todayDateKey()
-            if (profile.lastDailyClaimDay == today) {
-                return Result.failure(IllegalStateException("Already claimed today"))
-            }
-            val nextDay = ((profile.dailyStreak % 7L) + 1L).toInt()
-            val reward = GameCatalog.dailyRewards.first { it.day == nextDay }
-            val newCoins = (profile.coins + reward.coins).coerceAtMost(10_000_000L)
-            val newXp = profile.xp + reward.xp
-            val newLevel = (1L + newXp / 250L).coerceAtMost(500L)
-            val newRank = computeRankTier(newLevel, profile.wins)
+            val userRef = db.collection("users").document(uid)
+            val txRef = userRef.collection("transactions").document()
+            val claimedCoins = db.runTransaction { tx ->
+                val snap = tx.get(userRef)
+                val lastClaim = snap.getString("lastDailyClaimDay") ?: profile.lastDailyClaimDay
+                if (lastClaim == today) {
+                    throw IllegalStateException("Already claimed today")
+                }
+                val currentStreak = snap.getLong("dailyStreak") ?: profile.dailyStreak
+                val currentCoins = snap.getLong("coins") ?: profile.coins
+                val currentXp = snap.getLong("xp") ?: profile.xp
+                val currentWins = snap.getLong("wins") ?: profile.wins
+                val nextDay = ((currentStreak % 7L) + 1L).toInt()
+                val reward = GameCatalog.dailyRewards.first { it.day == nextDay }
+                val newCoins = (currentCoins + reward.coins).coerceAtMost(10_000_000L)
+                val newXp = currentXp + reward.xp
+                val newLevel = (1L + newXp / 250L).coerceAtMost(500L)
+                val newRank = computeRankTier(newLevel, currentWins)
 
-            db.collection("users").document(uid).update(
-                mapOf(
-                    "coins" to newCoins,
-                    "xp" to newXp,
-                    "level" to newLevel,
-                    "rankTier" to newRank,
-                    "dailyStreak" to nextDay.toLong(),
-                    "lastDailyClaimDay" to today,
-                    "updatedAt" to FieldValue.serverTimestamp()
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "coins" to newCoins,
+                        "xp" to newXp,
+                        "level" to newLevel,
+                        "rankTier" to newRank,
+                        "dailyStreak" to nextDay.toLong(),
+                        "lastDailyClaimDay" to today,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "itemId" to "daily_day_$nextDay",
+                        "itemType" to "DAILY_REWARD",
+                        "costCoins" to 0L,
+                        "balanceAfter" to newCoins,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                reward.coins
+            }.await()
+            Result.success(claimedCoins)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
 
-            db.collection("users").document(uid).collection("transactions").document().set(
-                mapOf(
-                    "itemId" to "daily_day_$nextDay",
-                    "itemType" to "DAILY_REWARD",
-                    "costCoins" to 0L,
-                    "balanceAfter" to newCoins,
-                    "createdAt" to FieldValue.serverTimestamp()
+    suspend fun claimWheelSpin(userId: String, profile: UserProfile, coinsWon: Int, xpWon: Int): Result<Int> {
+        val docPath = "users/$userId"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId)
+            val safeCoins = coinsWon.coerceIn(25, 1500)
+            val safeXp = xpWon.coerceIn(0, 250)
+            val today = todayDateKey()
+            val userRef = db.collection("users").document(uid)
+            val txRef = userRef.collection("transactions").document()
+            val granted = db.runTransaction { tx ->
+                val snap = tx.get(userRef)
+                val lastSpin = snap.getString("lastWheelSpinDay") ?: profile.lastWheelSpinDay
+                if (lastSpin == today) {
+                    throw IllegalStateException("Already spun today")
+                }
+                val currentCoins = snap.getLong("coins") ?: profile.coins
+                val currentXp = snap.getLong("xp") ?: profile.xp
+                val currentWins = snap.getLong("wins") ?: profile.wins
+                val newCoins = (currentCoins + safeCoins).coerceAtMost(10_000_000L)
+                val newXp = currentXp + safeXp
+                val newLevel = (1L + newXp / 250L).coerceAtMost(500L)
+                val newRank = computeRankTier(newLevel, currentWins)
+
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "coins" to newCoins,
+                        "xp" to newXp,
+                        "level" to newLevel,
+                        "rankTier" to newRank,
+                        "lastWheelSpinDay" to today,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
-            Result.success(reward.coins)
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "itemId" to "war_wheel_$today",
+                        "itemType" to "FORTUNE_WHEEL",
+                        "costCoins" to 0L,
+                        "balanceAfter" to newCoins,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                safeCoins
+            }.await()
+            Result.success(granted)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -406,40 +524,53 @@ class SenoRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUserId()
             check(uid == userId)
-            val owned = item.id in profile.unlockedCosmetics
-            val updatedUnlocked = if (owned) profile.unlockedCosmetics else {
-                if (profile.coins < item.priceCoins) {
-                    return Result.failure(IllegalStateException("Insufficient coins"))
+            val userRef = db.collection("users").document(uid)
+            val txRef = userRef.collection("transactions").document()
+            db.runTransaction { tx ->
+                val snap = tx.get(userRef)
+                val currentCoins = snap.getLong("coins") ?: profile.coins
+                val currentChar = snap.getString("selectedCharacter") ?: profile.selectedCharacter
+                val rawUnlocked = (snap.get("unlockedCosmetics") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    ?: profile.unlockedCosmetics
+                val owned = item.id in rawUnlocked
+                val updatedUnlocked = if (owned) rawUnlocked else {
+                    if (currentCoins < item.priceCoins) {
+                        throw IllegalStateException("Insufficient coins")
+                    }
+                    (rawUnlocked + item.id).distinct().take(50)
                 }
-                (profile.unlockedCosmetics + item.id).take(50)
-            }
-            val newBalance = if (owned) profile.coins else (profile.coins - item.priceCoins)
+                val newBalance = if (owned) currentCoins else (currentCoins - item.priceCoins)
 
-            val updates = mutableMapOf<String, Any>(
-                "coins" to newBalance,
-                "unlockedCosmetics" to updatedUnlocked,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            when (item.type.wireKey) {
-                "OUTFIT" -> {
-                    item.targetCharacter?.let { updates["selectedCharacter"] = it.name }
-                    updates["selectedOutfit"] = item.id
+                val updates = mutableMapOf<String, Any>(
+                    "coins" to newBalance,
+                    "unlockedCosmetics" to updatedUnlocked,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                // Character switching is restricted to Wardrobe only; equip outfit only when compatible
+                when (item.type.wireKey) {
+                    "OUTFIT" -> {
+                        if (item.targetCharacter == null || item.targetCharacter.name == currentChar) {
+                            updates["selectedOutfit"] = item.id
+                        }
+                    }
+                    "WEAPON_SKIN" -> updates["selectedWeaponSkin"] = item.id
                 }
-                "WEAPON_SKIN" -> updates["selectedWeaponSkin"] = item.id
-            }
-            db.collection("users").document(uid).update(updates).await()
+                tx.update(userRef, updates)
 
-            if (!owned) {
-                db.collection("users").document(uid).collection("transactions").document().set(
-                    mapOf(
-                        "itemId" to item.id,
-                        "itemType" to item.type.wireKey,
-                        "costCoins" to item.priceCoins.toLong(),
-                        "balanceAfter" to newBalance,
-                        "createdAt" to FieldValue.serverTimestamp()
+                if (!owned) {
+                    tx.set(
+                        txRef,
+                        mapOf(
+                            "itemId" to item.id,
+                            "itemType" to item.type.wireKey,
+                            "costCoins" to item.priceCoins.toLong(),
+                            "balanceAfter" to newBalance,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
-            }
+                }
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -454,13 +585,15 @@ class SenoRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUserId()
             check(uid == userId)
-            if (item.id !in profile.unlockedCosmetics) {
+            if (item.priceCoins > 0 && item.id !in profile.unlockedCosmetics) {
                 return Result.failure(IllegalStateException("Item is locked — purchase in Store first"))
             }
             val updates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
             when (item.type.wireKey) {
                 "OUTFIT" -> {
-                    item.targetCharacter?.let { updates["selectedCharacter"] = it.name }
+                    if (item.targetCharacter != null && item.targetCharacter.name != profile.selectedCharacter) {
+                        return Result.failure(IllegalStateException("Switch character in Wardrobe to equip this outfit"))
+                    }
                     updates["selectedOutfit"] = item.id
                 }
                 "WEAPON_SKIN" -> updates["selectedWeaponSkin"] = item.id
@@ -481,40 +614,54 @@ class SenoRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUserId()
             check(uid == userId)
-            val ownedSet = (profile.unlockedWeapons + GameCatalog.starterWeapons).toSet()
-            val alreadyOwned = weapon.id in ownedSet
-            val updatedUnlocked = if (alreadyOwned) ownedSet.toList().take(30) else {
-                if (profile.coins < weapon.priceCoins) {
-                    return Result.failure(IllegalStateException("Insufficient coins"))
+            val userRef = db.collection("users").document(uid)
+            val txRef = userRef.collection("transactions").document()
+            db.runTransaction { tx ->
+                val snap = tx.get(userRef)
+                val currentCoins = snap.getLong("coins") ?: profile.coins
+                val rawUnlocked = (snap.get("unlockedWeapons") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    ?: profile.unlockedWeapons
+                val rawEquipped = (snap.get("equippedWeapons") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    ?: profile.equippedWeapons
+                val ownedSet = (rawUnlocked + GameCatalog.starterWeapons).toSet()
+                val alreadyOwned = weapon.id in ownedSet
+                val updatedUnlocked = if (alreadyOwned) ownedSet.toList().take(30) else {
+                    if (currentCoins < weapon.priceCoins) {
+                        throw IllegalStateException("Insufficient coins")
+                    }
+                    (ownedSet + weapon.id).toList().take(30)
                 }
-                (ownedSet + weapon.id).toList().take(30)
-            }
-            val newBalance = if (alreadyOwned) profile.coins else (profile.coins - weapon.priceCoins)
-            val nextEquipped = (listOf(weapon.id) + profile.equippedWeapons.filter { it != weapon.id && it in updatedUnlocked })
-                .distinct()
-                .take(3)
-                .ifEmpty { GameCatalog.starterWeapons }
+                val newBalance = if (alreadyOwned) currentCoins else (currentCoins - weapon.priceCoins)
+                val nextEquipped = (listOf(weapon.id) + rawEquipped.filter { it != weapon.id && it in updatedUnlocked })
+                    .distinct()
+                    .take(3)
+                    .ifEmpty { GameCatalog.starterWeapons }
 
-            db.collection("users").document(uid).update(
-                mapOf(
-                    "coins" to newBalance,
-                    "unlockedWeapons" to updatedUnlocked,
-                    "equippedWeapons" to nextEquipped,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-
-            if (!alreadyOwned) {
-                db.collection("users").document(uid).collection("transactions").document().set(
+                tx.update(
+                    userRef,
                     mapOf(
-                        "itemId" to weapon.id,
-                        "itemType" to "WEAPON",
-                        "costCoins" to weapon.priceCoins.toLong(),
-                        "balanceAfter" to newBalance,
-                        "createdAt" to FieldValue.serverTimestamp()
+                        "coins" to newBalance,
+                        "unlockedWeapons" to updatedUnlocked,
+                        "equippedWeapons" to nextEquipped,
+                        "updatedAt" to FieldValue.serverTimestamp()
                     )
-                ).await()
-            }
+                )
+
+                if (!alreadyOwned) {
+                    tx.set(
+                        txRef,
+                        mapOf(
+                            "itemId" to weapon.id,
+                            "itemType" to "WEAPON",
+                            "costCoins" to weapon.priceCoins.toLong(),
+                            "balanceAfter" to newBalance,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -696,21 +843,33 @@ class SenoRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUserId()
             check(uid == userId)
-            require(!mission.claimed && mission.progress >= mission.target)
-            val newCoins = (profile.coins + mission.rewardCoins).coerceAtMost(10_000_000L)
-
-            db.collection("users").document(uid).collection("missions").document(mission.id).update(
-                mapOf(
-                    "claimed" to true,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            val userRef = db.collection("users").document(uid)
+            val missionRef = userRef.collection("missions").document(mission.id)
+            db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                val mSnap = tx.get(missionRef)
+                val claimed = mSnap.getBoolean("claimed") ?: false
+                val progress = mSnap.getLong("progress") ?: 0L
+                val target = mSnap.getLong("target") ?: mission.target
+                val reward = mSnap.getLong("rewardCoins") ?: mission.rewardCoins
+                require(!claimed && progress >= target) { "Mission not ready to claim" }
+                val currentCoins = userSnap.getLong("coins") ?: profile.coins
+                val newCoins = (currentCoins + reward).coerceAtMost(10_000_000L)
+                tx.update(
+                    missionRef,
+                    mapOf(
+                        "claimed" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
-            db.collection("users").document(uid).update(
-                mapOf(
-                    "coins" to newCoins,
-                    "updatedAt" to FieldValue.serverTimestamp()
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "coins" to newCoins,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1221,6 +1380,44 @@ class SenoRepository(private val db: FirebaseFirestore) {
         val uid = auth.currentUser?.uid ?: return
         runCatching {
             db.collection("rooms").document(roomId).collection("voice").document(uid).delete().await()
+        }
+    }
+
+    suspend fun sendWebRtcSignal(
+        roomId: String,
+        toUid: String,
+        type: String,
+        sdpOrCandidate: String,
+        sdpMid: String,
+        sdpMLineIndex: Int
+    ) {
+        val uid = auth.currentUser?.uid ?: return
+        if (sdpOrCandidate.isBlank() || toUid.isBlank()) return
+        try {
+            val payload = mutableMapOf<String, Any>(
+                "roomId" to roomId,
+                "fromUid" to uid,
+                "toUid" to toUid,
+                "type" to type,
+                "sdpOrCandidate" to sdpOrCandidate.take(12000),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            if (type == "ICE") {
+                payload["sdpMid"] = sdpMid.take(64)
+                payload["sdpMLineIndex"] = sdpMLineIndex.coerceIn(0, 32)
+            }
+            db.collection("rooms").document(roomId).collection("signals").document().set(payload).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "rooms/$roomId/signals")
+        }
+    }
+
+    suspend fun deleteWebRtcSignal(roomId: String, signalId: String) {
+        if (signalId.isBlank()) return
+        runCatching {
+            db.collection("rooms").document(roomId).collection("signals").document(signalId).delete().await()
         }
     }
 }

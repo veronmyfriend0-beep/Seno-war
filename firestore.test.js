@@ -462,3 +462,117 @@ test("Room voice packets allow speaker-owned frames, listener blocks, and reject
     aliceDb.collection("rooms").doc("voice_room_1").collection("voice").doc(ALICE_UID).delete()
   );
 });
+
+test("User characterChosenInitial, SEDO_MNO room mode, active member finish & post-finish leave", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 3000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      ...validProfilePayload(ALICE_UID, now),
+      characterChosenInitial: false,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      selectedCharacter: "MNO",
+      selectedOutfit: "mno_shadow_rose",
+      characterChosenInitial: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Create room in SEDO_MNO mode
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("sedo_mno_room").set({
+      ...validRoomPayload(ALICE_UID, now),
+      mode: "SEDO_MNO",
+      memberUids: [ALICE_UID],
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("sedo_mno_room").update({
+      memberUids: [ALICE_UID, BOB_UID],
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("sedo_mno_room").update({
+      status: "IN_PROGRESS",
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+  // Active non-host member can mark IN_PROGRESS room as FINISHED
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("sedo_mno_room").update({
+      status: "FINISHED",
+      winnerId: BOB_UID,
+      updatedAt: new Date(Date.now() - 700),
+    })
+  );
+  // Members can cleanly remove themselves from FINISHED room
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("sedo_mno_room").update({
+      memberUids: [ALICE_UID],
+      updatedAt: new Date(Date.now() - 600),
+    })
+  );
+});
+
+test("WebRTC signaling allows room-scoped offer/answer/ice, enforces sender identity, and permits cleanup", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(aliceDb.collection("rooms").doc("sig_room_1").set(validRoomPayload(ALICE_UID, now)));
+
+  // Alice sends SDP OFFER to Bob
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("sig_room_1").collection("signals").doc("sig_1").set({
+      roomId: "sig_room_1",
+      fromUid: ALICE_UID,
+      toUid: BOB_UID,
+      type: "OFFER",
+      sdpOrCandidate: "v=0\r\no=- 123 2 IN IP4 127.0.0.1\r\n",
+      createdAt: now,
+    })
+  );
+
+  // Bob sends ICE candidate to Alice
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("sig_room_1").collection("signals").doc("sig_2").set({
+      roomId: "sig_room_1",
+      fromUid: BOB_UID,
+      toUid: ALICE_UID,
+      type: "ICE",
+      sdpOrCandidate: "candidate:1 1 udp 2122260223 192.0.2.1 54321 typ host",
+      sdpMid: "0",
+      sdpMLineIndex: 0,
+      createdAt: now,
+    })
+  );
+
+  // Bob queries room signals
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("sig_room_1").collection("signals").where("roomId", "==", "sig_room_1").get()
+  );
+
+  // Bob cannot spoof fromUid as Alice
+  await assertFails(
+    bobDb.collection("rooms").doc("sig_room_1").collection("signals").doc("sig_spoof").set({
+      roomId: "sig_room_1",
+      fromUid: ALICE_UID,
+      toUid: BOB_UID,
+      type: "OFFER",
+      sdpOrCandidate: "fake",
+      createdAt: now,
+    })
+  );
+
+  // Recipient Bob can delete consumed signal
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("sig_room_1").collection("signals").doc("sig_1").delete()
+  );
+});
+

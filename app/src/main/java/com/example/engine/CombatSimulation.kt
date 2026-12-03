@@ -129,7 +129,7 @@ data class FloatingText(
     var life: Float = 0.9f
 )
 
-enum class EnemyKind { SENTINEL, DRONE, TURRET, BOSS, TARGET_DUMMY }
+enum class EnemyKind { SENTINEL, DRONE, TURRET, BOSS, TARGET_DUMMY, VERON, SHARSHABIL, MASKMAN, SHADOW }
 
 data class EnemyEntity(
     val id: Int,
@@ -147,6 +147,7 @@ data class EnemyEntity(
     var fireCooldown: Float = 1.2f,
     var animTimer: Float = 0f,
     var hitFlashTimer: Float = 0f,
+    var isAlerted: Boolean = false,
     var alive: Boolean = true
 )
 
@@ -255,6 +256,7 @@ class CombatWorld(
     var burstHeat = 0f
     var burstShotIndex = 0
     var muzzleFlashTimer = 0f
+    var activeShotTimer = 0f
     var muzzleFlashX = 0f
     var muzzleFlashY = 0f
 
@@ -267,6 +269,8 @@ class CombatWorld(
     var hiddenRoomsFound = 0
     var matchElapsedSec = 0f
     var waveNumber = 1
+    val sedoMnoTotalTarget = 25
+    var sedoMnoSpawnedCount = 0
     var screenShake = 0f
     var hitMarkerTimer = 0f
     var hitMarkerCrit = false
@@ -295,7 +299,7 @@ class CombatWorld(
     // Remote multiplayer players & processed events
     var remotePlayers: List<RoomPlayer> = emptyList()
     val smoothedRemotePlayers = LinkedHashMap<String, SmoothedRemoteState>()
-    private val processedEventIds = HashSet<String>()
+    private val processedEventIds = LinkedHashSet<String>()
     var localTeam: String = when (mode) {
         GameModeId.DUNGEON_COOP -> "ALPHA"
         GameModeId.BATTLE_ROYALE, GameModeId.SOLO_COMBAT, GameModeId.PVP_ARENA -> "SOLO"
@@ -531,7 +535,7 @@ class CombatWorld(
                     fireCooldown = 1.3f
                 )
             }
-            enemies += EnemyEntity(
+                enemies += EnemyEntity(
                 id = nextId++,
                 kind = EnemyKind.BOSS,
                 name = stage.bossNameEn,
@@ -542,9 +546,52 @@ class CombatWorld(
                 maxHp = stage.bossHp,
                 fireCooldown = 1.35f
             )
+        } else if (mode == GameModeId.SEDO_MNO) {
+            repeat(6) {
+                spawnNextSedoMnoEnemy()
+            }
         } else {
             spawnTacticalSectors()
         }
+    }
+
+    private fun spawnNextSedoMnoEnemy() {
+        if (sedoMnoSpawnedCount >= sedoMnoTotalTarget) return
+        val kinds = listOf(EnemyKind.VERON, EnemyKind.SHARSHABIL, EnemyKind.MASKMAN, EnemyKind.SHADOW)
+        val kind = kinds[sedoMnoSpawnedCount % kinds.size]
+        val tier = sedoMnoSpawnedCount / 4
+        val candidateXs = listOf(960f, 1380f, 1820f, 2320f, 2820f, 3360f, 3880f, 4240f)
+        val chosenX = candidateXs
+            .filter { abs(it - playerX) >= 340f }
+            .ifEmpty { candidateXs }
+            .let { pool -> pool[sedoMnoSpawnedCount % pool.size] }
+        val inTunnel = (sedoMnoSpawnedCount % 5 == 2) && chosenX in 1080f..3660f
+        val baseHp = when (kind) {
+            EnemyKind.VERON -> 125
+            EnemyKind.SHARSHABIL -> 150
+            EnemyKind.MASKMAN -> 115
+            EnemyKind.SHADOW -> 130
+            else -> 115
+        } + tier * 10
+        val label = when (kind) {
+            EnemyKind.VERON -> "VERON #${sedoMnoSpawnedCount + 1}"
+            EnemyKind.SHARSHABIL -> "SHARSHABIL #${sedoMnoSpawnedCount + 1}"
+            EnemyKind.MASKMAN -> "MASKMAN #${sedoMnoSpawnedCount + 1}"
+            EnemyKind.SHADOW -> "SHADOW #${sedoMnoSpawnedCount + 1}"
+            else -> kind.name
+        }
+        enemies += EnemyEntity(
+            id = nextId++,
+            kind = kind,
+            name = label,
+            x = chosenX,
+            y = if (inTunnel) tunnelFloorY else groundY,
+            homeX = chosenX,
+            hp = baseHp,
+            maxHp = baseHp,
+            fireCooldown = 0.85f + (sedoMnoSpawnedCount % 3) * 0.22f
+        )
+        sedoMnoSpawnedCount++
     }
 
     private fun spawnRangeTargets() {
@@ -657,7 +704,7 @@ class CombatWorld(
         if (!isOnlineRoom || spawnInitialized) return
         val me = players.firstOrNull { it.playerUid == localUid } ?: return
         playerX = me.x.toFloat().coerceIn(80f, worldWidth - 80f)
-        playerY = me.y.toFloat().coerceIn(200f, groundY)
+        playerY = me.y.toFloat().coerceIn(200f, tunnelFloorY)
         facingRight = me.facingRight
         aimAngle = me.aimAngle.toFloat()
         localTeam = me.team
@@ -686,6 +733,7 @@ class CombatWorld(
         screenShake = (screenShake - dt * 30f).coerceAtLeast(0f)
         hitMarkerTimer = (hitMarkerTimer - dt).coerceAtLeast(0f)
         muzzleFlashTimer = (muzzleFlashTimer - dt).coerceAtLeast(0f)
+        activeShotTimer = (activeShotTimer - dt).coerceAtLeast(0f)
 
         if (visualHpTrail > hp) {
             visualHpTrail = max(hp.toFloat(), visualHpTrail - 42f * dt)
@@ -879,6 +927,11 @@ class CombatWorld(
         }
 
         // Gravity & Platform / Slab / Underground Tunnel Collision
+        if (playerX.isNaN()) playerX = 320f
+        if (playerY.isNaN()) playerY = groundY
+        if (playerVx.isNaN()) playerVx = 0f
+        if (playerVy.isNaN()) playerVy = 0f
+
         val prevY = playerY
         val standingTopOffset = when {
             isCrawling -> 60f
@@ -886,8 +939,8 @@ class CombatWorld(
             else -> 146f
         }
         playerVy = (playerVy + 1680f * dt).coerceAtMost(1150f)
-        playerX = (playerX + playerVx * dt).coerceIn(50f, worldWidth - 50f)
-        playerY += playerVy * dt
+        playerX = (playerX + playerVx * dt).coerceIn(72f, worldWidth - 72f)
+        playerY = (playerY + playerVy * dt).coerceIn(skyCeilingY + standingTopOffset, tunnelFloorY)
 
         // Sky ceiling clamp
         if (playerY - standingTopOffset < skyCeilingY) {
@@ -895,11 +948,12 @@ class CombatWorld(
             if (playerVy < 0f) playerVy = 0f
         }
 
-        // Secret wall, solid cover & ground-slab shaft edge lateral collision
-        platforms.filter { (it.isSecretWall || it.isCover || it.isGroundSlab) && !it.destroyed }.forEach { wall ->
-            val halfSpan = if (wall.isGroundSlab) 18f else 26f
+        // Secret wall, solid cover & ground-slab shaft edge lateral collision (allocation-free)
+        for (wall in platforms) {
+            if ((!wall.isSecretWall && !wall.isCover && !wall.isGroundSlab) || wall.destroyed) continue
+            val halfSpan = if (wall.isGroundSlab) 12f else 26f
             val hitsVertically = if (wall.isGroundSlab) {
-                playerY > wall.y + 10f && (playerY - standingTopOffset) < wall.y + wall.h - 4f
+                playerY > wall.y + 18f && (playerY - standingTopOffset) < wall.y + wall.h - 6f
             } else {
                 playerY > wall.y + 8f && (playerY - standingTopOffset) < wall.y + wall.h
             }
@@ -931,7 +985,7 @@ class CombatWorld(
             // Landing on surface slabs or aerial platforms
             for (plat in platforms) {
                 if (plat.isSecretWall || plat.destroyed) continue
-                if (playerX in (plat.x - 10f)..(plat.x + plat.w + 10f) && prevY <= plat.y + 12f && playerY >= plat.y) {
+                if (playerX in (plat.x - 8f)..(plat.x + plat.w + 8f) && prevY <= plat.y + 12f && playerY >= plat.y) {
                     playerY = plat.y
                     playerVy = 0f
                     onGround = true
@@ -1051,6 +1105,7 @@ class CombatWorld(
         val muzzleX = playerX + cos(aimAngle) * barrelLen
         val muzzleY = shoulderY + sin(aimAngle) * barrelLen
         muzzleFlashTimer = 0.065f
+        activeShotTimer = 0.28f
         muzzleFlashX = muzzleX
         muzzleFlashY = muzzleY
 
@@ -1591,25 +1646,134 @@ class CombatWorld(
                         enemy.vx = 0f
                     }
                 }
+                EnemyKind.VERON -> {
+                    val engaging = dist < 960f && abs(playerY - enemy.y) < 260f
+                    if (engaging && dist > 165f) {
+                        val moveSpd = 165f
+                        val nextX = (enemy.x + (if (dx > 0) moveSpd else -moveSpd) * dt).coerceIn(80f, worldWidth - 80f)
+                        val edgeStop = enemy.y <= groundY + 12f && !hasSurfaceSlabAt(nextX)
+                        if (!edgeStop) {
+                            enemy.vx = if (dx > 0) moveSpd else -moveSpd
+                            enemy.x = nextX
+                        } else {
+                            enemy.vx = 0f
+                        }
+                    } else {
+                        enemy.vx = 0f
+                    }
+                }
+                EnemyKind.SHARSHABIL -> {
+                    val engaging = dist < 980f && abs(playerY - enemy.y) < 260f
+                    if (engaging && dist > 180f) {
+                        val moveSpd = 135f
+                        val nextX = (enemy.x + (if (dx > 0) moveSpd else -moveSpd) * dt).coerceIn(80f, worldWidth - 80f)
+                        val edgeStop = enemy.y <= groundY + 12f && !hasSurfaceSlabAt(nextX)
+                        if (!edgeStop) {
+                            enemy.vx = if (dx > 0) moveSpd else -moveSpd
+                            enemy.x = nextX
+                        } else {
+                            enemy.vx = 0f
+                        }
+                    } else {
+                        enemy.vx = 0f
+                    }
+                }
+                EnemyKind.MASKMAN -> {
+                    val moveSpd = 115f
+                    if (dist < 250f) {
+                        val nextX = (enemy.x + (if (dx > 0) -moveSpd else moveSpd) * dt).coerceIn(80f, worldWidth - 80f)
+                        if (enemy.y > groundY + 20f || hasSurfaceSlabAt(nextX)) {
+                            enemy.vx = if (dx > 0) -moveSpd else moveSpd
+                            enemy.x = nextX
+                        } else {
+                            enemy.vx = 0f
+                        }
+                    } else if (dist in 520f..1100f && abs(playerY - enemy.y) < 280f) {
+                        val nextX = (enemy.x + (if (dx > 0) moveSpd else -moveSpd) * dt).coerceIn(80f, worldWidth - 80f)
+                        if (enemy.y > groundY + 20f || hasSurfaceSlabAt(nextX)) {
+                            enemy.vx = if (dx > 0) moveSpd else -moveSpd
+                            enemy.x = nextX
+                        } else {
+                            enemy.vx = 0f
+                        }
+                    } else {
+                        enemy.vx = 0f
+                    }
+                }
+                EnemyKind.SHADOW -> {
+                    val floorTarget = if (enemy.y > tunnelCeilingY || !hasSurfaceSlabAt(enemy.x)) tunnelFloorY else groundY
+                    if (dist in 110f..980f) {
+                        val moveSpd = 185f
+                        val nextX = (enemy.x + (if (dx > 0) moveSpd else -moveSpd) * dt).coerceIn(80f, worldWidth - 80f)
+                        if (enemy.y > groundY + 20f || hasSurfaceSlabAt(nextX)) {
+                            enemy.vx = if (dx > 0) moveSpd else -moveSpd
+                            enemy.x = nextX
+                        } else {
+                            enemy.vx = 0f
+                        }
+                    } else {
+                        enemy.vx = 0f
+                    }
+                    if (abs(enemy.y - floorTarget) < 6f && dist in 160f..560f && ((enemy.animTimer * 2f).toInt() % 5 == 0)) {
+                        enemy.vy = -540f
+                    }
+                    if (enemy.y < floorTarget || enemy.vy < 0f) {
+                        enemy.vy += 1680f * dt
+                        enemy.y += enemy.vy * dt
+                        if (enemy.y >= floorTarget) {
+                            enemy.y = floorTarget
+                            enemy.vy = 0f
+                        }
+                    }
+                }
                 EnemyKind.TURRET, EnemyKind.TARGET_DUMMY -> Unit
             }
 
             enemy.fireCooldown -= dt
-            val hasLineOfElevation = abs(playerY - enemy.y) < 235f ||
+            val hasLineOfElevation = abs(playerY - enemy.y) < 255f ||
                 enemy.kind == EnemyKind.DRONE ||
+                enemy.kind == EnemyKind.MASKMAN ||
                 !hasSurfaceSlabAt(playerX) ||
                 !hasSurfaceSlabAt(enemy.x)
-            if (enemy.fireCooldown <= 0f && dist < 740f && hasLineOfElevation) {
+            val maxRange = if (enemy.kind == EnemyKind.MASKMAN) 980f else 780f
+            enemy.isAlerted = dist < maxRange && hasLineOfElevation
+            if (enemy.fireCooldown <= 0f && enemy.isAlerted) {
                 val baseCd = when (enemy.kind) {
                     EnemyKind.BOSS -> 0.95f
+                    EnemyKind.VERON -> 1.15f
+                    EnemyKind.SHARSHABIL -> 1.25f
+                    EnemyKind.MASKMAN -> 1.45f
+                    EnemyKind.SHADOW -> 1.1f
                     EnemyKind.TURRET -> 1.35f
                     else -> 1.75f
                 }
                 enemy.fireCooldown = baseCd
                 val angle = enemy.aimAngle
-                val shots = if (enemy.kind == EnemyKind.BOSS) 3 else 1
+                val shots = when (enemy.kind) {
+                    EnemyKind.BOSS -> 3
+                    EnemyKind.SHARSHABIL -> 2
+                    else -> 1
+                }
+                val projSpeed = if (enemy.kind == EnemyKind.MASKMAN) 920f else 660f
+                val projDmg = when (enemy.kind) {
+                    EnemyKind.BOSS -> 16
+                    EnemyKind.SHARSHABIL -> 13
+                    EnemyKind.MASKMAN -> 15
+                    EnemyKind.VERON, EnemyKind.SHADOW -> 12
+                    else -> 10
+                }
+                val projColor = when (enemy.kind) {
+                    EnemyKind.SHARSHABIL -> Color(0xFFFF6B35)
+                    EnemyKind.SHADOW -> Color(0xFFA855F7)
+                    EnemyKind.MASKMAN -> Color(0xFF00D2D3)
+                    else -> Color(0xFFFF4757)
+                }
                 for (s in 0 until shots) {
-                    val spread = if (shots == 3) (s - 1) * 0.16f else 0f
+                    val spread = when (shots) {
+                        3 -> (s - 1) * 0.16f
+                        2 -> (s - 0.5f) * 0.12f
+                        else -> 0f
+                    }
                     val a = angle + spread
                     val muzzleX = enemy.x + cos(a) * 32f
                     val muzzleY = enemy.y - 78f + sin(a) * 32f
@@ -1621,14 +1785,20 @@ class CombatWorld(
                         y = muzzleY,
                         prevX = enemy.x,
                         prevY = enemy.y - 78f,
-                        vx = cos(a) * 660f,
-                        vy = sin(a) * 660f,
-                        damage = if (enemy.kind == EnemyKind.BOSS) 16 else 10,
+                        vx = cos(a) * projSpeed,
+                        vy = sin(a) * projSpeed,
+                        damage = projDmg,
                         critMultiplier = 1f,
                         isExplosive = false,
-                        color = Color(0xFFFF4757)
+                        color = projColor
                     )
                 }
+            }
+        }
+        if (mode == GameModeId.SEDO_MNO && !isOnlineRoom && sedoMnoSpawnedCount < sedoMnoTotalTarget) {
+            val aliveCount = enemies.count { it.alive && it.kind != EnemyKind.TARGET_DUMMY }
+            if (aliveCount < 5) {
+                spawnNextSedoMnoEnemy()
             }
         }
     }
@@ -1692,7 +1862,10 @@ class CombatWorld(
         if (isFiringRange) return
         if (isOnlineRoom && mode != GameModeId.DUNGEON_COOP) return
         val anyLeft = enemies.any { it.alive && it.kind != EnemyKind.TARGET_DUMMY }
-        if (!anyLeft) {
+        val wonSedoMno = mode == GameModeId.SEDO_MNO &&
+            (kills >= sedoMnoTotalTarget || (sedoMnoSpawnedCount >= sedoMnoTotalTarget && !anyLeft))
+        val wonStandard = mode != GameModeId.SEDO_MNO && !anyLeft
+        if (wonSedoMno || wonStandard) {
             animState = PlayerAnimState.VICTORY
             finishMatch("VICTORY")
             if (isOnlineRoom) {
@@ -1735,7 +1908,7 @@ class CombatWorld(
                     onOnlineMatchVictory?.invoke(localUid)
                 }
             }
-            GameModeId.DUNGEON_COOP -> Unit
+            GameModeId.DUNGEON_COOP, GameModeId.SEDO_MNO -> Unit
         }
     }
 
@@ -1765,6 +1938,15 @@ class CombatWorld(
     }
 
     fun ingestRemoteEvents(events: List<RoomEvent>) {
+        if (processedEventIds.size > 400) {
+            val iter = processedEventIds.iterator()
+            repeat(200) {
+                if (iter.hasNext()) {
+                    iter.next()
+                    iter.remove()
+                }
+            }
+        }
         for (ev in events) {
             if (ev.id in processedEventIds) continue
             processedEventIds.add(ev.id)
@@ -1817,6 +1999,7 @@ class CombatWorld(
             GraphicsQuality.LOW -> 40
             GraphicsQuality.MEDIUM -> 95
             GraphicsQuality.HIGH -> 180
+            GraphicsQuality.ULTRA -> 260
         }
         val actualCount = if (graphicsQuality == GraphicsQuality.LOW) (count / 2).coerceAtLeast(1) else count
         for (i in 0 until actualCount) {

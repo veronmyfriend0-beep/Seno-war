@@ -13,6 +13,7 @@ data class UserProfile(
     val userId: String = "",
     val callsign: String = "SEDO_Ops",
     val selectedCharacter: String = "SEDO",
+    val characterChosenInitial: Boolean = false,
     val selectedOutfit: String = "sedo_desert_ops",
     val selectedWeaponSkin: String = "desert_gold",
     val xp: Long = 0L,
@@ -25,6 +26,7 @@ data class UserProfile(
     val dungeonStageUnlocked: Long = 1L,
     val dailyStreak: Long = 0L,
     val lastDailyClaimDay: String = "",
+    val lastWheelSpinDay: String = "",
     val rankTier: String = "BRONZE",
     val unlockedCosmetics: List<String> = listOf("sedo_desert_ops", "mno_shadow_rose", "desert_gold"),
     val unlockedWeapons: List<String> = GameCatalog.starterWeapons,
@@ -215,4 +217,18 @@ data class RoomVoicePacket(
     val audioB64: String = "",
     val blockedListenerUids: List<String> = emptyList(),
     @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class WebRtcSignal(
+    @DocumentId val id: String = "",
+    val roomId: String = "",
+    val fromUid: String = "",
+    val toUid: String = "",
+    val type: String = "OFFER",
+    val sdpOrCandidate: String = "",
+    val sdpMid: String = "",
+    val sdpMLineIndex: Int = 0,
+    @ServerTimestamp val createdAt: Timestamp? = null
 )

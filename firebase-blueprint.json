@@ -8,6 +8,7 @@
         "userId": { "type": "string" },
         "callsign": { "type": "string" },
         "selectedCharacter": { "type": "string", "enum": ["SEDO", "MNO"] },
+        "characterChosenInitial": { "type": "boolean" },
         "selectedOutfit": { "type": "string" },
         "selectedWeaponSkin": { "type": "string" },
         "xp": { "type": "integer" },
@@ -226,6 +227,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["roomId", "speakerUid", "callsign", "team", "speaking", "micMuted", "seq", "audioB64", "blockedListenerUids", "updatedAt"]
+    },
+    "WebRtcSignal": {
+      "title": "WebRtcSignal",
+      "description": "WebRTC P2P signaling message (SDP Offer/Answer or ICE candidate) exchanged over Firestore.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "fromUid": { "type": "string" },
+        "toUid": { "type": "string" },
+        "type": { "type": "string", "enum": ["OFFER", "ANSWER", "ICE"] },
+        "sdpOrCandidate": { "type": "string" },
+        "sdpMid": { "type": "string" },
+        "sdpMLineIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "fromUid", "toUid", "type", "sdpOrCandidate", "createdAt"]
     }
   },
   "firestore": {
@@ -272,6 +289,10 @@
     "/rooms/{roomId}/voice/{speakerId}": {
       "schema": { "$ref": "#/entities/RoomVoicePacket" },
       "description": "Real-time PUBG-style voice chat audio packets and listener blocks inside a room."
+    },
+    "/rooms/{roomId}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/WebRtcSignal" },
+      "description": "WebRTC signaling channel (SDP Offer/Answer & ICE candidates) inside a multiplayer room."
     },
     "/global_chat/{messageId}": {
       "schema": { "$ref": "#/entities/GlobalChatMessage" },

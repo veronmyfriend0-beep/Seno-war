@@ -116,6 +116,14 @@ enum class GameModeId(
         "Direct 1v1 real-time duel between two operatives.",
         "مبارزة مباشرة 1 ضد 1 في الوقت الحقيقي.",
         2
+    ),
+    SEDO_MNO(
+        "SEDO_MNO",
+        "SENO & MNO (25 Hostiles)",
+        "سيدو ومنو (تحدي 25 عدواً)",
+        "Defeat 25 escalating AI enemies (Veron, Sharshabil, Maskman & Shadow) on any arena.",
+        "تصفية 25 عدواً متصاعد القوة (فيرون، شرشبيل، ماسكمان، شادو) في أي ساحة.",
+        4
     )
 }
 
@@ -678,24 +686,79 @@ object GameCatalog {
     )
 
     val storeItems: List<StoreItem> = listOf(
+        // Starter & Classic Tactical Outfits
         StoreItem("sedo_desert_ops", CosmeticType.OUTFIT, CharacterId.SEDO, "Desert Ops Camo", "تمويه عمليات الصحراء", "Standard tactical desert uniform.", "الزي التكتيكي الصحراوي القياسي.", 0, Color(0xFFD6A868), WeaponRarity.COMMON),
-        StoreItem("sedo_crimson_ops", CosmeticType.OUTFIT, CharacterId.SEDO, "Red Military Uniform", "الزي العسكري الأحمر", "Elite crimson military armor & gold chevrons.", "زي عسكري قرمزي احترافي بشارات ذهبية.", 200, Color(0xFFDC2626), WeaponRarity.EPIC),
-        StoreItem("outfit_red_shirt", CosmeticType.OUTFIT, null, "Red Combat Shirt", "قميص أحمر تكتيكي", "Crisp tactical crimson button combat shirt.", "قميص أحمر عصري بتصميم قتالي.", 140, Color(0xFFEF4444), WeaponRarity.RARE),
-        StoreItem("outfit_red_pajama", CosmeticType.OUTFIT, null, "Red Pajama Set", "بنطال وقميص نوم أحمر", "Coordinated red shirt & matching red pajama pants.", "طقم بنطال نوم أحمر متناسق مع قميص أحمر.", 170, Color(0xFFE11D48), WeaponRarity.RARE),
-        StoreItem("sedo_stealth_black", CosmeticType.OUTFIT, CharacterId.SEDO, "Night Shadow Ops", "عمليات الظل الليلي", "Matte obsidian tactical gear.", "عتاد تكتيكي أسود ليلي.", 180, Color(0xFF4B5563), WeaponRarity.RARE),
-        StoreItem("sedo_arctic_wolf", CosmeticType.OUTFIT, CharacterId.SEDO, "Arctic Vanguard", "طليعة القطب", "Frost-camo winter armor accent.", "مظهر تكتيكي ثلجي للعمليات.", 260, Color(0xFF00D2D3), WeaponRarity.EPIC),
-        StoreItem("sedo_crimson_guard", CosmeticType.OUTFIT, CharacterId.SEDO, "Crimson Commander", "القائد القرمزي", "Elite ruby-gold combat trim.", "حلة القائد القرمزي الذهبية.", 420, Color(0xFFFF4757), WeaponRarity.LEGENDARY),
+        StoreItem("outfit_tactical_cadet", CosmeticType.OUTFIT, null, "Navy Strike Uniform", "الزي التكتيكي الكحلي", "Sleek navy & cyan tactical starter combat outfit.", "زي قتالي كحلي احترافي بلمسات سيبرانية.", 0, Color(0xFF00D2D3), WeaponRarity.COMMON),
         StoreItem("mno_shadow_rose", CosmeticType.OUTFIT, CharacterId.MNO, "Classic Crimson Rose", "الوردة الكلاسيكية", "MNO's signature white & obsidian ensemble.", "الزي الأبيض والأسود المميز لمنو.", 0, Color(0xFFF43F5E), WeaponRarity.COMMON),
-        StoreItem("mno_crimson_ops", CosmeticType.OUTFIT, CharacterId.MNO, "MNO Red Military", "زي منو العسكري الأحمر", "Tactical crimson regiment uniform with gold trim.", "زي عسكري أحمر احترافي لمنو.", 210, Color(0xFFDC2626), WeaponRarity.EPIC),
+        StoreItem("sedo_crimson_ops", CosmeticType.OUTFIT, CharacterId.SEDO, "Red Military Uniform", "الزي العسكري الأحمر", "Elite crimson military armor & gold chevrons.", "زي عسكري قرمزي احترافي بشارات ذهبية.", 340, Color(0xFFDC2626), WeaponRarity.EPIC),
+        StoreItem("outfit_red_shirt", CosmeticType.OUTFIT, null, "Red Combat Shirt", "قميص أحمر تكتيكي", "Crisp tactical crimson button combat shirt.", "قميص أحمر عصري بتصميم قتالي.", 160, Color(0xFFEF4444), WeaponRarity.RARE),
+        StoreItem("outfit_red_pajama", CosmeticType.OUTFIT, null, "Red Pajama Set", "بنطال وقميص نوم أحمر", "Coordinated red shirt & matching red pajama pants.", "طقم بنطال نوم أحمر متناسق مع قميص أحمر.", 190, Color(0xFFE11D48), WeaponRarity.RARE),
+        StoreItem("sedo_stealth_black", CosmeticType.OUTFIT, CharacterId.SEDO, "Night Shadow Ops", "عمليات الظل الليلي", "Matte obsidian tactical gear.", "عتاد تكتيكي أسود ليلي.", 210, Color(0xFF4B5563), WeaponRarity.RARE),
+        StoreItem("sedo_arctic_wolf", CosmeticType.OUTFIT, CharacterId.SEDO, "Arctic Vanguard", "طليعة القطب", "Frost-camo winter armor accent.", "مظهر تكتيكي ثلجي للعمليات.", 380, Color(0xFF00D2D3), WeaponRarity.EPIC),
+        StoreItem("sedo_crimson_guard", CosmeticType.OUTFIT, CharacterId.SEDO, "Crimson Commander", "القائد القرمزي", "Elite ruby-gold combat trim.", "حلة القائد القرمزي الذهبية.", 620, Color(0xFFFF4757), WeaponRarity.LEGENDARY),
+        StoreItem("mno_crimson_ops", CosmeticType.OUTFIT, CharacterId.MNO, "MNO Red Military", "زي منو العسكري الأحمر", "Tactical crimson regiment uniform with gold trim.", "زي عسكري أحمر احترافي لمنو.", 350, Color(0xFFDC2626), WeaponRarity.EPIC),
         StoreItem("mno_emerald_sage", CosmeticType.OUTFIT, CharacterId.MNO, "Emerald Tactician", "حكيمة الزمرد", "Verdant emerald trim & visor glow.", "لمسات زمردية وتألق تكتيكي.", 220, Color(0xFF2ED573), WeaponRarity.RARE),
-        StoreItem("mno_cyber_valkyrie", CosmeticType.OUTFIT, CharacterId.MNO, "Cyber Sentinel", "الحارسة السيبرانية", "Neon cyan tactical aura.", "هالة سيبرانية زرقاء متوهجة.", 340, Color(0xFF3B82F6), WeaponRarity.EPIC),
-        StoreItem("mno_royal_ivory", CosmeticType.OUTFIT, CharacterId.MNO, "Royal Gold Aura", "الهالة الملكية الذهبية", "Imperial gilded victory trim.", "زخرفة ملكية ذهبية للنصر.", 480, Color(0xFFF5A623), WeaponRarity.LEGENDARY),
+        StoreItem("mno_cyber_valkyrie", CosmeticType.OUTFIT, CharacterId.MNO, "Cyber Sentinel", "الحارسة السيبرانية", "Neon cyan tactical aura.", "هالة سيبرانية زرقاء متوهجة.", 420, Color(0xFF3B82F6), WeaponRarity.EPIC),
+        StoreItem("mno_royal_ivory", CosmeticType.OUTFIT, CharacterId.MNO, "Royal Gold Aura", "الهالة الملكية الذهبية", "Imperial gilded victory trim.", "زخرفة ملكية ذهبية للنصر.", 680, Color(0xFFF5A623), WeaponRarity.LEGENDARY),
+
+        // 16 SENO Esports Male & Female Combat Sets (Extracted Sprites)
+        StoreItem("outfit_seno_crimson_m", CosmeticType.OUTFIT, CharacterId.SEDO, "SENO Crimson Pro", "طقم سينو القرمزي (سيد)", "Pro league crimson & black SENO tactical jersey set.", "طقم دوري سينو القرمزي الاحترافي لشخصية سيد.", 600, Color(0xFFEF4444), WeaponRarity.RARE),
+        StoreItem("outfit_seno_crimson_f", CosmeticType.OUTFIT, CharacterId.MNO, "SENO Crimson Pro (MNO)", "طقم سينو القرمزي (منو)", "Pro league crimson & black SENO skirt set.", "طقم دوري سينو القرمزي الاحترافي لشخصية منو.", 600, Color(0xFFEF4444), WeaponRarity.RARE),
+        StoreItem("outfit_seno_white_m", CosmeticType.OUTFIT, CharacterId.SEDO, "SENO Apex White", "طقم سينو الأبيض (سيد)", "White & crimson championship tactical suit.", "بدلة بطولة سينو البيضاء والحمراء.", 780, Color(0xFFE2E8F0), WeaponRarity.RARE),
+        StoreItem("outfit_seno_white_f", CosmeticType.OUTFIT, CharacterId.MNO, "SENO Apex White (MNO)", "طقم سينو الأبيض (منو)", "White & crimson championship combat set.", "طقم بطولة سينو الأبيض لمنو.", 780, Color(0xFFE2E8F0), WeaponRarity.RARE),
+        StoreItem("outfit_seno_cyber_m", CosmeticType.OUTFIT, CharacterId.SEDO, "SENO Cyber Flame", "طقم سينو السيبراني (سيد)", "Electric azure flame SENO esports suit.", "بدلة سينو باللهب الأزرق الكهربائي.", 1150, Color(0xFF00D2D3), WeaponRarity.EPIC),
+        StoreItem("outfit_seno_cyber_f", CosmeticType.OUTFIT, CharacterId.MNO, "SENO Cyber Flame (MNO)", "طقم سينو السيبراني (منو)", "Electric azure flame SENO esports skirt set.", "طقم سينو السيبراني لمنو.", 1150, Color(0xFF00D2D3), WeaponRarity.EPIC),
+        StoreItem("outfit_seno_plasma_m", CosmeticType.OUTFIT, CharacterId.SEDO, "SENO Plasma Viper", "طقم سينو البلازما (سيد)", "Ultraviolet plasma storm SENO uniform.", "بدلة عاصفة البلازما البنفسجية.", 1450, Color(0xFFA855F7), WeaponRarity.EPIC),
+        StoreItem("outfit_seno_plasma_f", CosmeticType.OUTFIT, CharacterId.MNO, "SENO Plasma Viper (MNO)", "طقم سينو البلازما (منو)", "Ultraviolet plasma storm SENO tactical set.", "طقم البلازما البنفسجي لمنو.", 1450, Color(0xFFA855F7), WeaponRarity.EPIC),
+        StoreItem("outfit_seno_shadow_hoodie_m", CosmeticType.OUTFIT, CharacterId.SEDO, "SENO Shadow Hoodie", "هودي الظل سينو (سيد)", "Stealth obsidian & crimson SENO combat hoodie.", "هودي الظل القتالي من سينو.", 1650, Color(0xFFDC2626), WeaponRarity.EPIC),
+        StoreItem("outfit_seno_shadow_hoodie_f", CosmeticType.OUTFIT, CharacterId.MNO, "SENO Shadow Jacket", "جاكيت الظل سينو (منو)", "Stealth crimson pleated combat suit.", "طقم الظل الأحمر القتالي لمنو.", 1650, Color(0xFFDC2626), WeaponRarity.EPIC),
+        StoreItem("outfit_seno_inferno_m", CosmeticType.OUTFIT, CharacterId.SEDO, "SENO Inferno Dragon", "تنين الجحيم سينو (سيد)", "Blazing crimson dragon hoodie & cargo pants.", "هودي وبنطال تنين الجحيم القرمزي.", 2100, Color(0xFFFF4757), WeaponRarity.LEGENDARY),
+        StoreItem("outfit_seno_inferno_f", CosmeticType.OUTFIT, CharacterId.MNO, "SENO Inferno Dragon (MNO)", "تنين الجحيم سينو (منو)", "Crimson dragon tactical crop jacket & pleated skirt.", "طقم تنين الجحيم لمنو.", 2100, Color(0xFFFF4757), WeaponRarity.LEGENDARY),
+        StoreItem("outfit_seno_dragon_gold_m", CosmeticType.OUTFIT, CharacterId.SEDO, "SENO Golden Dragon", "تنين سينو الذهبي (سيد)", "Mythic black & 24K gold embroidered dragon suit.", "بدلة التنين الأسود والذهب الأسطورية.", 2850, Color(0xFFF5A623), WeaponRarity.LEGENDARY),
+        StoreItem("outfit_seno_dragon_gold_f", CosmeticType.OUTFIT, CharacterId.MNO, "SENO Golden Dragon (MNO)", "تنين سينو الذهبي (منو)", "Mythic gold dragon championship dress uniform.", "طقم التنين الذهبي الأسطوري لمنو.", 2850, Color(0xFFF5A623), WeaponRarity.LEGENDARY),
+        StoreItem("outfit_seno_royal_gold_m", CosmeticType.OUTFIT, CharacterId.SEDO, "SENO Imperial Crown", "التاج الإمبراطوري سينو (سيد)", "Supreme white-and-gold imperial SENO champion suit.", "بدلة البطل الملكية البيضاء والذهبية.", 3200, Color(0xFFFFD166), WeaponRarity.LEGENDARY),
+        StoreItem("outfit_seno_royal_gold_f", CosmeticType.OUTFIT, CharacterId.MNO, "SENO Imperial Crown (MNO)", "التاج الإمبراطوري سينو (منو)", "Supreme white-and-gold imperial SENO queen set.", "طقم الملكة البيضاء والذهبية لمنو.", 3200, Color(0xFFFFD166), WeaponRarity.LEGENDARY),
+
+        // 5 Unisex Mascot Onesies (Extracted Sprites)
+        StoreItem("outfit_mascot_stitch", CosmeticType.OUTFIT, null, "Blue Alien Mascot", "زي الماسكوت الأزرق", "Fun cobalt alien hoodie suit with ears & sneakers.", "طقم ماسكوت أزرق مرح بكامل التفاصيل.", 950, Color(0xFF3B82F6), WeaponRarity.RARE),
+        StoreItem("outfit_mascot_donald", CosmeticType.OUTFIT, null, "Captain Duck Sailor", "زي البط البحّار", "Crisp blue sailor bomber, red bow & matching shorts.", "طقم البط البحّار الأزرق مع فيونكة حمراء.", 1200, Color(0xFF2563EB), WeaponRarity.EPIC),
+        StoreItem("outfit_mascot_monkey", CosmeticType.OUTFIT, null, "Banana Trickster", "ماسكوت القرد المرح", "Warm bronze monkey hoodie set with banana emblem.", "طقم القرد الكوميدي مع شارة الموز.", 1500, Color(0xFFD97706), WeaponRarity.EPIC),
+        StoreItem("outfit_mascot_koko", CosmeticType.OUTFIT, null, "KoKo Spotted Suit", "بدلة كوكو المنقّطة", "Playful black-and-white KoKo hoodie & golden bell.", "طقم كوكو الأبيض والأسود مع الجرس الذهبي.", 1850, Color(0xFFF472B6), WeaponRarity.EPIC),
+        StoreItem("outfit_mascot_gorilla", CosmeticType.OUTFIT, null, "Obsidian Gorilla Beast", "وحش الغوريلا الأسود", "Intimidating dark armored gorilla street tracksuit.", "بدلة الغوريلا الداكنة القتالية.", 2400, Color(0xFFEF4444), WeaponRarity.LEGENDARY),
+
+        // 11 MNO Tactical Jackets & Hoodie + 7 MNO Dresses (Extracted Sprites)
+        StoreItem("outfit_mno_hoodie_purple", CosmeticType.OUTFIT, CharacterId.MNO, "MNO Purple SENO Hoodie", "هودي سينو البنفسجي", "Signature SENO neon violet cropped hoodie for MNO.", "هودي سينو البنفسجي المتوهج لشخصية منو.", 700, Color(0xFFA855F7), WeaponRarity.RARE),
+        StoreItem("outfit_mno_jacket_bunny", CosmeticType.OUTFIT, CharacterId.MNO, "Bunny Pastel Bomber", "جاكيت الأرنب الوردي", "Pastel pink & white bunny ear cropped jacket.", "جاكيت وردي بأذني الأرنب لمنو.", 850, Color(0xFFF472B6), WeaponRarity.RARE),
+        StoreItem("outfit_mno_jacket_cat", CosmeticType.OUTFIT, CharacterId.MNO, "Shadow Neko Parka", "جاكيت القطة الأسود", "Sleek black cat-ear street parka with pink core.", "جاكيت القطة الأسود العصري لمنو.", 920, Color(0xFFEC4899), WeaponRarity.RARE),
+        StoreItem("outfit_mno_jacket_crimson", CosmeticType.OUTFIT, CharacterId.MNO, "Crimson Rider Jacket", "جاكيت الرايدر القرمزي", "Armored black & red moto tactical jacket.", "جاكيت قتالي أسود بلمسات قرمزية.", 1100, Color(0xFFEF4444), WeaponRarity.EPIC),
+        StoreItem("outfit_mno_jacket_cyber", CosmeticType.OUTFIT, CharacterId.MNO, "Azure Drift Jacket", "جاكيت الدرفت الأزرق", "Ice-blue cyber racing cropped bomber.", "جاكيت سباق سيبراني أزرق لمنو.", 1250, Color(0xFF3B82F6), WeaponRarity.EPIC),
+        StoreItem("outfit_mno_jacket_sakura", CosmeticType.OUTFIT, CharacterId.MNO, "Sakura Pilot Jacket", "جاكيت ساكورا الطيّارة", "Blossom white & pink bomber flight jacket.", "جاكيت ساكورا الوردي والأبيض.", 1300, Color(0xFFF472B6), WeaponRarity.EPIC),
+        StoreItem("outfit_mno_jacket_ice", CosmeticType.OUTFIT, CharacterId.MNO, "Frost Crystal Hoodie", "هودي الكريستال الجليدي", "Iridescent aurora crystal winter puffer jacket.", "جاكيت شتوي متلألئ بألوان الشفق.", 1400, Color(0xFF67E8F9), WeaponRarity.EPIC),
+        StoreItem("outfit_mno_jacket_mecha", CosmeticType.OUTFIT, CharacterId.MNO, "Volt Mecha Jacket", "جاكيت الميكا الفولت", "Stealth black & hazard gold mecha shell.", "جاكيت ميكا أسود وذهبي.", 1550, Color(0xFFFACC15), WeaponRarity.EPIC),
+        StoreItem("outfit_mno_jacket_gold", CosmeticType.OUTFIT, CharacterId.MNO, "Gold Bee Street Parka", "جاكيت النحل الذهبي", "Amber gold tactical street windbreaker.", "جاكيت ذهبي وأسود للشوارع.", 1700, Color(0xFFF59E0B), WeaponRarity.EPIC),
+        StoreItem("outfit_mno_jacket_oni", CosmeticType.OUTFIT, CharacterId.MNO, "Oni Flame Cloak", "جاكيت لهب الأوني", "Dark samurai crimson-flare cropped jacket.", "جاكيت ساموراي أسود وأحمر لمنو.", 1950, Color(0xFFDC2626), WeaponRarity.LEGENDARY),
+        StoreItem("outfit_mno_jacket_royal", CosmeticType.OUTFIT, CharacterId.MNO, "Imperial Gold Bomber", "الجاكيت الملكي الذهبي", "Crisp white & 24K gold royal commander jacket.", "جاكيت القائدة الأبيض والذهبي الملكي.", 2150, Color(0xFFFFD166), WeaponRarity.LEGENDARY),
+
+        StoreItem("outfit_mno_dress_crimson_rose", CosmeticType.OUTFIT, CharacterId.MNO, "Scarlet Velvet Dress", "فستان المخمل القرمزي", "Gothic scarlet & obsidian battle gown.", "فستان قتالي أسود بلمسات قرمزية.", 1350, Color(0xFFE11D48), WeaponRarity.EPIC),
+        StoreItem("outfit_mno_dress_dark_goth", CosmeticType.OUTFIT, CharacterId.MNO, "Midnight Goth Lace", "فستان القوطي الليلي", "Dark velvet gothic dress with neon pink ribbons.", "فستان ليلي فاخر بأشرطة وردية.", 1500, Color(0xFFEC4899), WeaponRarity.EPIC),
+        StoreItem("outfit_mno_dress_bunny_maid", CosmeticType.OUTFIT, CharacterId.MNO, "Pastel Bunny Maid", "فستان الأرنب الوردي", "Bunny ears & pastel lavender-pink battle dress.", "فستان الأرنب اللطيف الوردي لمنو.", 1650, Color(0xFFF472B6), WeaponRarity.EPIC),
+        StoreItem("outfit_mno_dress_panda", CosmeticType.OUTFIT, CharacterId.MNO, "Panda Hood Dress", "فستان الباندا المرح", "Cute black-and-white panda hood combat dress.", "فستان الباندا الأبيض والأسود المميز.", 1800, Color(0xFFE2E8F0), WeaponRarity.EPIC),
+        StoreItem("outfit_mno_dress_shark", CosmeticType.OUTFIT, CharacterId.MNO, "Apex Shark Hoodie", "فستان القرش الأزرق", "Playful azure shark-hood battle dress.", "فستان القرش الأزرق السماوي لمنو.", 1950, Color(0xFF38BDF8), WeaponRarity.EPIC),
+        StoreItem("outfit_mno_dress_purple_royal", CosmeticType.OUTFIT, CharacterId.MNO, "Violet Empress Gown", "فستان الإمبراطورة البنفسجي", "Regal purple & silver royal armored gown.", "فستان الإمبراطورة الملكي البنفسجي.", 2400, Color(0xFFA855F7), WeaponRarity.LEGENDARY),
+        StoreItem("outfit_mno_dress_angel", CosmeticType.OUTFIT, CharacterId.MNO, "Seraph Wing Halo", "فستان الملاك الذهبي", "Celestial white-and-gold angel wing battle dress.", "فستان الملاك بأجنحة وهالة ذهبية.", 2800, Color(0xFFFFD166), WeaponRarity.LEGENDARY),
+
+        // Escalating Weapon Skins (Starter to Mythic High-Tier)
         StoreItem("desert_gold", CosmeticType.WEAPON_SKIN, null, "Seno Gold Trim", "طلاء سينو الذهبي", "Brushed desert gold alloy.", "سبيكة ذهب صحراوي مصقول.", 0, Color(0xFFF5A623), WeaponRarity.COMMON),
-        StoreItem("obsidian_carbon", CosmeticType.WEAPON_SKIN, null, "Obsidian Carbon", "كربون الأوبسيديان", "Stealth matte carbon fiber.", "ألياف كربونية داكنة.", 150, Color(0xFF64748B), WeaponRarity.RARE),
-        StoreItem("crimson_dragon", CosmeticType.WEAPON_SKIN, null, "Crimson Dragon", "التنين القرمزي", "Ember-forged barrel finish.", "طلاء ناري قرمزي.", 280, Color(0xFFFF4757), WeaponRarity.EPIC),
-        StoreItem("arctic_ice", CosmeticType.WEAPON_SKIN, null, "Cryo Frost", "صقيع الكريو", "Crystalline glacial weapon finish.", "طلاء جليدي متبلور.", 360, Color(0xFF00D2D3), WeaponRarity.LEGENDARY),
-        StoreItem("emote_salute", CosmeticType.EMOTE, null, "Tactical Salute", "تحية تكتيكية", "Victory celebration salute.", "تحية النصر التكتيكية.", 120, Color(0xFF2ED573), WeaponRarity.RARE),
-        StoreItem("frame_commander", CosmeticType.FRAME, null, "Gold Crown Frame", "إطار التاج الذهبي", "Ornate commander profile border.", "إطار القائد الذهبي الفاخر.", 300, Color(0xFFF5A623), WeaponRarity.EPIC)
+        StoreItem("obsidian_carbon", CosmeticType.WEAPON_SKIN, null, "Obsidian Carbon", "كربون الأوبسيديان", "Stealth matte carbon fiber.", "ألياف كربونية داكنة.", 450, Color(0xFF64748B), WeaponRarity.RARE),
+        StoreItem("crimson_dragon", CosmeticType.WEAPON_SKIN, null, "Crimson Dragon", "التنين القرمزي", "Ember-forged barrel finish.", "طلاء ناري قرمزي.", 900, Color(0xFFFF4757), WeaponRarity.EPIC),
+        StoreItem("arctic_ice", CosmeticType.WEAPON_SKIN, null, "Cryo Frost", "صقيع الكريو", "Crystalline glacial weapon finish.", "طلاء جليدي متبلور.", 1500, Color(0xFF00D2D3), WeaponRarity.EPIC),
+        StoreItem("cyber_emerald", CosmeticType.WEAPON_SKIN, null, "Viper Emerald Core", "قلب الزمرد السام", "Bioluminescent emerald circuit weapon coating.", "طلاء زمردي متوهج للأسلحة.", 2200, Color(0xFF2ED573), WeaponRarity.LEGENDARY),
+        StoreItem("plasma_violet", CosmeticType.WEAPON_SKIN, null, "SENO Plasma Reactor", "مفاعل البلازما البنفسجي", "High-energy ultraviolet plasma alloy finish.", "طلاء مفاعل البلازما البنفسجي الفائق.", 3200, Color(0xFFA855F7), WeaponRarity.LEGENDARY),
+        StoreItem("dragon_gold_alloy", CosmeticType.WEAPON_SKIN, null, "SENO Mythic 24K Dragon", "ذهب التنين الأسطوري 24K", "Hand-engraved imperial 24K SENO dragon gold coat.", "طلاء التنين الذهبي الملكي الفائق الندرة.", 4500, Color(0xFFFFD166), WeaponRarity.LEGENDARY),
+
+        // Emotes & Profile Frames
+        StoreItem("emote_salute", CosmeticType.EMOTE, null, "Tactical Salute", "تحية تكتيكية", "Victory celebration salute.", "تحية النصر التكتيكية.", 350, Color(0xFF2ED573), WeaponRarity.RARE),
+        StoreItem("frame_commander", CosmeticType.FRAME, null, "Gold Crown Frame", "إطار التاج الذهبي", "Ornate commander profile border.", "إطار القائد الذهبي الفاخر.", 850, Color(0xFFF5A623), WeaponRarity.EPIC)
     )
 
     val dailyRewards: List<DailyRewardDef> = listOf(

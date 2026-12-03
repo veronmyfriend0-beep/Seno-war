@@ -23,4 +23,16 @@ class SenoVoiceCodecTest {
             if (original < -200) assertTrue(decoded < 0)
         }
     }
+
+    @Test
+    fun `nextSequence generates strictly increasing monotonic sequence numbers`() {
+        val engine = SenoVoiceEngine(localUid = "u1", onLocalVoiceFrame = { _, _, _ -> })
+        val s1 = engine.nextSequence()
+        val s2 = engine.nextSequence()
+        val s3 = engine.nextSequence()
+        assertTrue(s1 > 0L)
+        assertTrue(s2 > s1)
+        assertTrue(s3 > s2)
+        engine.release()
+    }
 }

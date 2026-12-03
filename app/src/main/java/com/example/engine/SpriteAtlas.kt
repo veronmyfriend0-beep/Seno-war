@@ -32,16 +32,39 @@ class SpriteAtlas private constructor(
     val sheets: Map<String, SpriteSheetSpec>
 ) {
     val sIdle: SpriteSheetSpec get() = sheets.getValue("s_idle")
+    val sWalk: SpriteSheetSpec get() = sheets["s_walk"] ?: sRun
     val sRun: SpriteSheetSpec get() = sheets.getValue("s_run")
     val sJump: SpriteSheetSpec get() = sheets.getValue("s_jump")
     val sCrouch: SpriteSheetSpec get() = sheets.getValue("s_crouch")
     val sFall: SpriteSheetSpec get() = sheets.getValue("s_fall")
     val sCrawl: SpriteSheetSpec get() = sheets.getValue("s_crawl")
+    val sFly: SpriteSheetSpec get() = sheets["s_fly"] ?: sJump
+    val sGun: SpriteSheetSpec get() = sheets["s_gun"] ?: sRun
+    val sRifle: SpriteSheetSpec get() = sheets["s_rifle"] ?: sGun
+    val sMelee: SpriteSheetSpec get() = sheets["s_melee"] ?: sRun
+    val sParachute: SpriteSheetSpec get() = sheets["s_parachute"] ?: sFall
 
     val m0: SpriteSheetSpec get() = sheets.getValue("m0")
     val m1: SpriteSheetSpec get() = sheets.getValue("m1")
     val m2: SpriteSheetSpec get() = sheets.getValue("m2")
     val mnoSeq: SpriteSheetSpec get() = sheets.getValue("mno_seq")
+
+    val mnoIdle: SpriteSheetSpec get() = sheets["mno_idle"] ?: m0
+    val mnoWalk: SpriteSheetSpec get() = sheets["mno_walk"] ?: mnoRun
+    val mnoRun: SpriteSheetSpec get() = sheets["mno_run"] ?: m1
+    val mnoJump: SpriteSheetSpec get() = sheets["mno_jump"] ?: mnoRun
+    val mnoCrouch: SpriteSheetSpec get() = sheets["mno_crouch"] ?: mnoIdle
+    val mnoFight: SpriteSheetSpec get() = sheets["mno_fight"] ?: mnoRun
+    val mnoGun: SpriteSheetSpec get() = sheets["mno_gun"] ?: mnoRun
+
+    val enemyVeron: SpriteSheetSpec? get() = sheets["enemy_veron"]
+    val enemySharshabil: SpriteSheetSpec? get() = sheets["enemy_sharshabil"]
+    val enemySharshabil2: SpriteSheetSpec? get() = sheets["enemy_sharshabil_2"]
+    val enemyMaskman: SpriteSheetSpec? get() = sheets["enemy_maskman"]
+    val enemyMaskmanElite: SpriteSheetSpec? get() = sheets["enemy_maskman_elite"]
+    val enemyShadowAtk: SpriteSheetSpec? get() = sheets["enemy_shadow_atk"]
+    val enemyShadowRun: SpriteSheetSpec? get() = sheets["enemy_shadow_run"]
+    val enemyShadowJump: SpriteSheetSpec? get() = sheets["enemy_shadow_jump"]
 
     val sedoBig: SpriteSheetSpec get() = sheets.getValue("sedo_big")
     val mnoBig: SpriteSheetSpec get() = sheets.getValue("mno_big")
@@ -66,9 +89,28 @@ class SpriteAtlas private constructor(
     val medkitBox: SpriteSheetSpec? get() = sheets["gear_medkit"]
     val fuelCan: SpriteSheetSpec? get() = sheets["gear_fuel"]
 
+    // Tactical HUD Controls (extracted cleanly from HUD sprite sheet)
+    val hudJoyBase: SpriteSheetSpec? get() = sheets["hud_joy_base"]
+    val hudJoyKnob: SpriteSheetSpec? get() = sheets["hud_joy_knob"]
+    val hudSprint: SpriteSheetSpec? get() = sheets["hud_sprint"]
+    val hudSprintChevrons: SpriteSheetSpec? get() = sheets["hud_sprint_chevrons"]
+    val hudProne: SpriteSheetSpec? get() = sheets["hud_prone"]
+    val hudCrouch: SpriteSheetSpec? get() = sheets["hud_crouch"]
+    val hudBackpack: SpriteSheetSpec? get() = sheets["hud_backpack"]
+    val hudMedkit: SpriteSheetSpec? get() = sheets["hud_medkit"]
+    val hudGrenade: SpriteSheetSpec? get() = sheets["hud_grenade"]
+    val hudFire: SpriteSheetSpec? get() = sheets["hud_fire"]
+    val hudAim: SpriteSheetSpec? get() = sheets["hud_aim"]
+    val hudScope6x: SpriteSheetSpec? get() = sheets["hud_scope_6x"]
+    val hudJump: SpriteSheetSpec? get() = sheets["hud_jump"]
+    val hudSettings: SpriteSheetSpec? get() = sheets["hud_settings"]
+    val hudSpeaker: SpriteSheetSpec? get() = sheets["hud_speaker"]
+    val hudMic: SpriteSheetSpec? get() = sheets["hud_mic"]
+
     fun spriteOrNull(key: String): SpriteSheetSpec? = sheets[key]
     fun weaponSprite(weaponId: String): SpriteSheetSpec? = sheets["wpn_$weaponId"]
     fun ammoSprite(ammoBoxKey: String): SpriteSheetSpec? = sheets[ammoBoxKey]
+    fun outfitSprite(outfitId: String): SpriteSheetSpec? = sheets[outfitId]
 
     companion object {
         @Volatile private var cached: SpriteAtlas? = null

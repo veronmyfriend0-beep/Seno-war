@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,11 +47,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.i18n.AppLanguage
 import com.example.ui.theme.CommandGold
 import com.example.ui.theme.CyberCyan
@@ -106,7 +112,7 @@ fun DesignerSplashOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 66.dp),
+                .padding(top = 60.dp),
             contentAlignment = Alignment.TopCenter
         ) {
             val shimmerBrush = Brush.linearGradient(
@@ -121,21 +127,22 @@ fun DesignerSplashOverlay(
                 end = Offset(shimmerOffset + 180f, 90f)
             )
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier
                     .graphicsLayer {
                         scaleX = scaleAnim
                         scaleY = scaleAnim
                     }
-                    .shadow(18.dp, RoundedCornerShape(20.dp), ambientColor = CommandGold, spotColor = CommandGold)
-                    .clip(RoundedCornerShape(20.dp))
+                    .shadow(18.dp, RoundedCornerShape(22.dp), ambientColor = CommandGold, spotColor = CommandGold)
+                    .clip(RoundedCornerShape(22.dp))
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                ObsidianNight.copy(alpha = 0.92f),
-                                Color(0xFF161D2C).copy(alpha = 0.90f),
-                                ObsidianNight.copy(alpha = 0.92f)
+                                ObsidianNight.copy(alpha = 0.94f),
+                                Color(0xFF161D2C).copy(alpha = 0.92f),
+                                ObsidianNight.copy(alpha = 0.94f)
                             )
                         )
                     )
@@ -150,67 +157,67 @@ fun DesignerSplashOverlay(
                                 CommandGold.copy(alpha = 0.25f)
                             )
                         ),
-                        shape = RoundedCornerShape(20.dp)
+                        shape = RoundedCornerShape(22.dp)
                     )
-                    .padding(horizontal = 28.dp, vertical = 14.dp)
+                    .padding(horizontal = 24.dp, vertical = 14.dp)
                     .testTag("designer_sayed_gad_overlay")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(34.dp)
-                            .height(2.dp)
-                            .background(Brush.horizontalGradient(listOf(Color.Transparent, CommandGold)))
-                    )
-                    Text(
-                        text = if (language == AppLanguage.AR) "إبداع وتصميم" else "DESIGNED BY",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            letterSpacing = 3.2.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = CyberCyan
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(34.dp)
-                            .height(2.dp)
-                            .background(Brush.horizontalGradient(listOf(CommandGold, Color.Transparent)))
-                    )
-                }
-
-                Spacer(Modifier.height(4.dp))
-
-                Text(
-                    text = "SAYED GAD",
-                    style = TextStyle(
-                        fontFamily = RajdhaniFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 32.sp,
-                        letterSpacing = 4.sp,
-                        brush = shimmerBrush,
-                        shadow = Shadow(
-                            color = CommandGold.copy(alpha = 0.65f),
-                            offset = Offset(0f, 2f),
-                            blurRadius = 16f
-                        )
-                    )
+                AsyncDrawableImage(
+                    resId = R.drawable.ic_seno_icon,
+                    contentDescription = "SENO",
+                    contentScale = ContentScale.Crop,
+                    sampleSize = 2,
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .border(2.dp, CommandGold, CircleShape)
                 )
 
-                Spacer(Modifier.height(4.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(28.dp)
+                                .height(2.dp)
+                                .background(Brush.horizontalGradient(listOf(Color.Transparent, CommandGold)))
+                        )
+                        Text(
+                            text = if (language == AppLanguage.AR) "إبداع وتصميم" else "DESIGNED BY",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                letterSpacing = 3.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = CyberCyan
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(28.dp)
+                                .height(2.dp)
+                                .background(Brush.horizontalGradient(listOf(CommandGold, Color.Transparent)))
+                        )
+                    }
 
-                Box(
-                    modifier = Modifier
-                        .width(160.dp)
-                        .height(2.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color.Transparent, CommandGold, CyberCyan, CommandGold, Color.Transparent)
+                    Spacer(Modifier.height(3.dp))
+
+                    Text(
+                        text = "SAYED GAD",
+                        style = TextStyle(
+                            fontFamily = RajdhaniFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 30.sp,
+                            letterSpacing = 4.sp,
+                            brush = shimmerBrush,
+                            shadow = Shadow(
+                                color = CommandGold.copy(alpha = 0.65f),
+                                offset = Offset(0f, 2f),
+                                blurRadius = 16f
                             )
                         )
-                )
+                    )
+                }
             }
         }
     }

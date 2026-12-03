@@ -424,4 +424,125 @@ class CombatSimulationTest {
         assertEquals(initial556, world.reserveAmmo.getValue("kestrel_ar"))
         assertTrue(world.reserveAmmo.getValue("akm_rifle") > initial762)
     }
+
+    @Test
+    fun sedoMnoModeSpawnsAllFourEnemyKindsAndFinishesWithVictoryOrDefeat() {
+        val audio = SenoAudioEngine().apply { sfxEnabled = false; musicEnabled = false }
+        val world = CombatWorld(
+            mode = GameModeId.SEDO_MNO,
+            map = GameCatalog.mapById("desert_battlefield"),
+            characterId = CharacterId.MNO,
+            outfitId = "mno_shadow_rose",
+            weaponSkinId = "desert_gold",
+            dungeonStageNumber = null,
+            isFiringRange = false,
+            isOnlineRoom = false,
+            roomId = null,
+            localUid = "test_uid",
+            audio = audio,
+            graphicsQuality = GraphicsQuality.ULTRA,
+            bloodVfxIntensity = 0.8f
+        )
+
+        assertEquals(25, world.sedoMnoTotalTarget)
+        assertTrue(world.enemies.any { it.kind == EnemyKind.VERON })
+        assertTrue(world.enemies.any { it.kind == EnemyKind.SHARSHABIL })
+        assertTrue(world.enemies.any { it.kind == EnemyKind.MASKMAN })
+        assertTrue(world.enemies.any { it.kind == EnemyKind.SHADOW })
+
+        // Step simulation long enough for enemies to patrol, jump, and fire without crashing
+        repeat(150) {
+            world.step(0.016f, PlayerInputState())
+        }
+        assertFalse(world.matchFinished)
+
+        // Clear all enemies cleanly across waves until 25/25 kills triggers VICTORY
+        world.props.forEach { it.destroyed = true }
+        world.platforms.filter { it.isCover }.forEach { it.destroyed = true }
+        world.step(0.016f, PlayerInputState(selectWeaponSlot = 0))
+        var loopGuard = 0
+        while (!world.matchFinished && world.kills < 25 && loopGuard++ < 4000) {
+            world.hp = world.maxHp
+            world.armor = 100
+            val target = world.enemies.firstOrNull { it.alive }
+            if (target == null) {
+                world.step(0.016f, PlayerInputState())
+                continue
+            }
+            world.playerX = if (target.x > 280f) target.x - 140f else (target.x + 140f).coerceAtMost(world.worldWidth - 80f)
+            world.playerY = target.y
+            world.playerVx = 0f
+            world.playerVy = 0f
+            world.facingRight = target.x >= world.playerX
+            world.magAmmo[world.activeWeapon.id] = world.activeWeapon.magSize
+            val aimToTarget = kotlin.math.atan2((target.y - 68f) - world.shoulderAnchorY(), target.x - world.playerX)
+            world.step(0.016f, PlayerInputState(aimAngle = aimToTarget, firing = true))
+            repeat(6) { world.step(0.016f, PlayerInputState(aimAngle = aimToTarget, firing = false)) }
+        }
+        assertTrue("SEDO_MNO should finish after 25 kills (kills=${world.kills}, spawned=${world.sedoMnoSpawnedCount})", world.matchFinished)
+        assertEquals(25, world.kills)
+        assertEquals("VICTORY", world.matchSummary?.outcome)
+
+        // Separate instance: losing all HP triggers DEFEAT
+        val defeatWorld = CombatWorld(
+            mode = GameModeId.SEDO_MNO,
+            map = GameCatalog.mapById("neon_cyber_city"),
+            characterId = CharacterId.SEDO,
+            outfitId = "sedo_desert_ops",
+            weaponSkinId = "desert_gold",
+            dungeonStageNumber = null,
+            isFiringRange = false,
+            isOnlineRoom = false,
+            roomId = null,
+            localUid = "test_uid",
+            audio = audio,
+            graphicsQuality = GraphicsQuality.HIGH,
+            bloodVfxIntensity = 0.8f
+        )
+        defeatWorld.armor = 0
+        defeatWorld.applyPlayerDamage(200)
+        assertTrue(defeatWorld.matchFinished)
+        assertEquals("DEFEAT", defeatWorld.matchSummary?.outcome)
+    }
+
+    @Test
+    fun singleButtonWeaponCyclingCyclesThroughAllLoadoutSlots() {
+        val world = createRangeWorld(
+            charId = CharacterId.MNO,
+            equippedWeaponIds = listOf("kestrel_ar", "sandstorm_sg", "tactical_blade")
+        )
+        assertEquals("kestrel_ar", world.activeWeapon.id)
+
+        world.step(0.016f, PlayerInputState(switchWeaponTrigger = true))
+        assertEquals("sandstorm_sg", world.activeWeapon.id)
+
+        world.step(0.016f, PlayerInputState(switchWeaponTrigger = true))
+        assertEquals("tactical_blade", world.activeWeapon.id)
+
+        world.step(0.016f, PlayerInputState(switchWeaponTrigger = true))
+        assertEquals("kestrel_ar", world.activeWeapon.id)
+    }
+
+    @Test
+    fun characterMovementAndJetpackStayWithinWorldBoundsWithoutVanishing() {
+        listOf(CharacterId.SEDO, CharacterId.MNO).forEach { charId ->
+            val world = createRangeWorld(charId = charId)
+            // Sprint right, jump, fly at ceiling, and descend across shaft
+            repeat(120) { i ->
+                world.step(
+                    0.016f,
+                    PlayerInputState(
+                        moveX = 1f,
+                        sprintHeld = true,
+                        jumpPressed = i == 0,
+                        jetpackHeld = i in 10..70
+                    )
+                )
+                assertFalse("playerX should never be NaN", world.playerX.isNaN())
+                assertFalse("playerY should never be NaN", world.playerY.isNaN())
+                assertTrue("playerX must stay inside arena bounds", world.playerX in 72f..(world.worldWidth - 72f))
+                assertTrue("playerY must stay inside vertical bounds", world.playerY in world.skyCeilingY..world.tunnelFloorY)
+            }
+        }
+    }
 }

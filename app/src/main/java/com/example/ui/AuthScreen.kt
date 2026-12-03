@@ -112,6 +112,12 @@ import com.example.model.GameModeId
 import com.example.ui.theme.CommandGold
 import com.example.ui.theme.CrimsonAlert
 import com.example.ui.theme.CyberCyan
+import com.example.ui.theme.FfGlassBorder
+import com.example.ui.theme.FfGlassDark
+import com.example.ui.theme.FfGlassDeep
+import com.example.ui.theme.FfGoldBright
+import com.example.ui.theme.FfGoldDeep
+import com.example.ui.theme.FfGoldPrimary
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.SquadEmerald
 import com.example.ui.theme.TacticalSlate
@@ -235,23 +241,15 @@ fun AuthScreen(
             .fillMaxSize()
             .background(Color(0xFF060910))
     ) {
-        // Adaptive Hero Artwork Layer (never chops SEDO's cap, logo crown, or MNO on ultra-wide screens)
+        // Adaptive Hero Artwork Layer (decoded off main thread; single layer avoids double texture decode)
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val aspect = if (maxHeight > 0.dp) maxWidth.value / maxHeight.value else 1.77f
-            // Soft ambient fill behind side wings for >16:9 screens
-            Image(
-                painter = painterResource(id = R.drawable.bg_login_hero),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(0.32f)
-            )
-            Image(
-                painter = painterResource(id = R.drawable.bg_login_hero),
+            AsyncDrawableImage(
+                resId = R.drawable.bg_login_hero,
                 contentDescription = strings.appTitle,
                 contentScale = if (aspect >= 1.77f) ContentScale.FillHeight else ContentScale.Crop,
                 alignment = Alignment.Center,
+                rgb565 = true,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -295,59 +293,15 @@ fun AuthScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
-            // 1. TOP TACTICAL HEADER BAR
+            // 1. TOP TACTICAL BAR (Clean minimalist top-right utilities keeping hero artwork unobstructed)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Top-left: Operative Emblem & Pre-Login Callsign Card
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xD90C121D))
-                        .border(1.dp, CommandGold.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                        .clickable { activeModal = AuthModalType.CALLSIGN }
-                        .padding(horizontal = 8.dp, vertical = 5.dp)
-                        .testTag("auth_top_operative_card")
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_seno_icon),
-                        contentDescription = strings.appTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .border(1.dp, CommandGold, RoundedCornerShape(6.dp))
-                    )
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = settings.pendingCallsign.ifBlank { "SENO" },
-                                color = CommandGold,
-                                fontWeight = FontWeight.ExtraBold,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Icon(Icons.Default.Edit, contentDescription = null, tint = CommandGold, modifier = Modifier.size(11.dp))
-                        }
-                        Text(
-                            text = if (settings.pendingCallsign.isBlank()) strings.deployReady else strings.guestOperative,
-                            color = TextSecondary,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                // Top-right: Real Network Status, Audio Toggle, Dispatches, Settings
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -357,12 +311,12 @@ fun AuthScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xD90C121D))
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(FfGlassDeep)
                             .border(
                                 1.dp,
                                 if (isNetworkConnected) SquadEmerald.copy(alpha = 0.7f) else CrimsonAlert.copy(alpha = 0.8f),
-                                RoundedCornerShape(8.dp)
+                                RoundedCornerShape(4.dp)
                             )
                             .clickable { activeModal = AuthModalType.SUPPORT }
                             .padding(horizontal = 9.dp, vertical = 6.dp)
@@ -382,19 +336,37 @@ fun AuthScreen(
                         )
                     }
 
+                    // Quick Language Pill
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(FfGlassDeep)
+                            .border(0.8.dp, FfGlassBorder, RoundedCornerShape(4.dp))
+                            .clickable {
+                                val next = if (settings.language == AppLanguage.AR) AppLanguage.EN else AppLanguage.AR
+                                onSelectLanguage(next)
+                            }
+                            .padding(horizontal = 9.dp)
+                            .testTag("auth_top_language_btn")
+                    ) {
+                        Icon(Icons.Default.Language, contentDescription = settings.language.label, tint = CommandGold, modifier = Modifier.size(15.dp))
+                        Text(
+                            text = settings.language.label,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
                     TopIconTile(
                         icon = if (settings.sfxEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
                         contentDescription = strings.settingsSfx,
                         tint = if (settings.sfxEnabled) CommandGold else TextSecondary,
                         tag = "auth_top_audio_btn",
                         onClick = { onToggleSfx(!settings.sfxEnabled) }
-                    )
-                    TopIconTile(
-                        icon = Icons.Default.MailOutline,
-                        contentDescription = strings.eventsLabel,
-                        tint = Color.White,
-                        tag = "auth_top_dispatches_btn",
-                        onClick = { activeModal = AuthModalType.DISPATCHES }
                     )
                     TopIconTile(
                         icon = Icons.Default.Settings,
@@ -406,93 +378,6 @@ fun AuthScreen(
                 }
             }
 
-            // 2. RIGHT FLOATING TACTICAL SHORTCUT RAIL (Events, Store, Missions, Rank)
-            Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 8.dp, bottom = 30.dp)
-            ) {
-                RightRailTile(
-                    icon = Icons.Default.CardGiftcard,
-                    label = strings.eventsLabel,
-                    tag = "auth_rail_events",
-                    onClick = { activeModal = AuthModalType.EVENTS }
-                )
-                RightRailTile(
-                    icon = Icons.Default.ShoppingBag,
-                    label = strings.storeLabel,
-                    tag = "auth_rail_store",
-                    onClick = { activeModal = AuthModalType.STORE }
-                )
-                RightRailTile(
-                    icon = Icons.Default.TrackChanges,
-                    label = strings.missionsNavLabel,
-                    tag = "auth_rail_missions",
-                    onClick = { activeModal = AuthModalType.MISSIONS }
-                )
-                RightRailTile(
-                    icon = Icons.Default.EmojiEvents,
-                    label = strings.rankLabel,
-                    tag = "auth_rail_rank",
-                    onClick = { activeModal = AuthModalType.RANK }
-                )
-            }
-
-            // 3. BOTTOM-LEFT MODE & BATTLEGROUND CARD
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 12.dp, bottom = 48.dp)
-                    .widthIn(min = 178.dp, max = 228.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xEB0B111C))
-                    .border(1.2.dp, CyberCyan.copy(alpha = 0.72f), RoundedCornerShape(10.dp))
-                    .clickable { activeModal = AuthModalType.MODE_MAP }
-                    .padding(6.dp)
-                    .testTag("auth_mode_selector_card")
-            ) {
-                Image(
-                    bitmap = mapThumb,
-                    contentDescription = selectedMap.displayName(settings.language),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(width = 62.dp, height = 52.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .border(1.dp, CommandGold.copy(alpha = 0.5f), RoundedCornerShape(7.dp))
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isArabic) selectedMode.ar else selectedMode.en,
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = selectedMap.displayName(settings.language),
-                        color = CommandGold,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Default.Groups, contentDescription = null, tint = CyberCyan, modifier = Modifier.size(12.dp))
-                        Text(
-                            text = "${selectedMode.defaultMaxPlayers} ${strings.playersSuffix}",
-                            color = TextSecondary,
-                            fontSize = 10.sp,
-                            maxLines = 1
-                        )
-                    }
-                }
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = CommandGold, modifier = Modifier.size(16.dp))
-            }
-
             // 4. CENTER GLASS TACTICAL LOGIN COMMAND PANEL
             AnimatedVisibility(
                 visible = entered,
@@ -502,34 +387,34 @@ fun AuthScreen(
                 ),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 48.dp, start = 16.dp, end = 16.dp)
+                    .padding(bottom = 16.dp, start = 16.dp, end = 16.dp)
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .widthIn(min = 300.dp, max = 410.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    Color(0xF50E1523),
-                                    Color(0xFA090D16)
+                                    FfGlassDark.copy(alpha = 0.92f),
+                                    FfGlassDeep.copy(alpha = 0.96f)
                                 )
                             )
                         )
                         .border(
-                            width = 1.4.dp,
+                            width = 1.2.dp,
                             brush = Brush.horizontalGradient(
                                 listOf(
-                                    CommandGold.copy(alpha = 0.55f),
-                                    WarmAmber,
-                                    CommandGold.copy(alpha = 0.55f)
+                                    FfGlassBorder,
+                                    FfGoldPrimary,
+                                    FfGlassBorder
                                 )
                             ),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(6.dp)
                         )
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
                 ) {
                     // Row A: Language Dropdown
                     Box(modifier = Modifier.fillMaxWidth()) {
@@ -539,9 +424,9 @@ fun AuthScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF151F31))
-                                .border(1.dp, Color(0xFF33445E), RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(0xCC111622))
+                                .border(0.8.dp, FfGlassBorder, RoundedCornerShape(4.dp))
                                 .clickable { showLanguageMenu = true }
                                 .padding(horizontal = 10.dp)
                                 .testTag("auth_language_dropdown")
@@ -595,9 +480,9 @@ fun AuthScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF151F31))
-                            .border(1.dp, Color(0xFF33445E), RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xCC111622))
+                            .border(0.8.dp, FfGlassBorder, RoundedCornerShape(4.dp))
                             .clickable { activeModal = AuthModalType.CALLSIGN }
                             .padding(horizontal = 10.dp)
                             .testTag("auth_callsign_row")
@@ -742,115 +627,6 @@ fun AuthScreen(
                     }
                 }
             }
-
-            // 5. BOTTOM UTILITY NAVIGATION BAR
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xCC0A0F1A), Color(0xF5060911))
-                        )
-                    )
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-            ) {
-                HorizontalDivider(
-                    color = CommandGold.copy(alpha = 0.35f),
-                    thickness = 1.dp,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(42.dp)
-                        .padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Box {
-                            FooterActionButton(
-                                icon = Icons.Default.Language,
-                                label = strings.languageShortLabel,
-                                showChevron = true,
-                                tag = "auth_footer_language",
-                                onClick = { showFooterLanguageMenu = true }
-                            )
-                            DropdownMenu(
-                                expanded = showFooterLanguageMenu,
-                                onDismissRequest = { showFooterLanguageMenu = false },
-                                modifier = Modifier.background(TacticalSlate)
-                            ) {
-                                AppLanguage.entries.forEach { lang ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                lang.label,
-                                                color = if (settings.language == lang) CommandGold else Color.White,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        },
-                                        onClick = {
-                                            onSelectLanguage(lang)
-                                            showFooterLanguageMenu = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                        FooterDivider()
-                        FooterActionButton(
-                            icon = Icons.Default.HelpOutline,
-                            label = strings.supportLabel,
-                            tag = "auth_footer_support",
-                            onClick = { activeModal = AuthModalType.SUPPORT }
-                        )
-                        FooterDivider()
-                        FooterActionButton(
-                            icon = Icons.Default.PlayCircleOutline,
-                            label = strings.briefingLabel,
-                            tag = "auth_footer_briefing",
-                            onClick = { activeModal = AuthModalType.BRIEFING }
-                        )
-                        FooterDivider()
-                        FooterActionButton(
-                            icon = Icons.Default.Settings,
-                            label = strings.navSettings,
-                            tag = "auth_footer_settings",
-                            onClick = { activeModal = AuthModalType.SETTINGS }
-                        )
-                    }
-
-                    // Studio Brand Emblem (bottom-right)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { activeModal = AuthModalType.STUDIO_CREDITS }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                            .testTag("auth_footer_studio")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(CommandGold)
-                        )
-                        Text(
-                            text = strings.studioLabel,
-                            color = CommandGold,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 11.sp,
-                            letterSpacing = 0.8.sp
-                        )
-                    }
-                }
-            }
         }
     }
 
@@ -887,14 +663,14 @@ private fun TopIconTile(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .size(34.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xD90C121D))
-            .border(1.dp, Color(0xFF33445E), RoundedCornerShape(8.dp))
+            .size(36.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(FfGlassDeep)
+            .border(0.8.dp, FfGlassBorder, RoundedCornerShape(4.dp))
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(17.dp))
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -992,17 +768,17 @@ private fun GoldGoogleSignInPill(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .scale(scale)
-            .clip(RoundedCornerShape(24.dp))
+            .clip(ffChamferShape(10f))
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xFFFFE57F),
-                        Color(0xFFF5B324),
-                        Color(0xFFD98208)
+                        FfGoldBright,
+                        FfGoldPrimary,
+                        FfGoldDeep
                     )
                 )
             )
-            .border(1.5.dp, Color(0xFFFFF3B0), RoundedCornerShape(24.dp))
+            .border(1.5.dp, Color(0xFFFFF3B0), ffChamferShape(10f))
             .clickable(
                 enabled = !isLoading,
                 interactionSource = interactionSource,

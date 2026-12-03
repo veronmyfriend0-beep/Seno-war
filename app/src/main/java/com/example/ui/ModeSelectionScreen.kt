@@ -1,6 +1,6 @@
 package com.example.ui
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,25 +16,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,11 +40,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,18 +54,22 @@ import com.example.i18n.SenoLocalizedStrings
 import com.example.model.GameCatalog
 import com.example.model.GameModeId
 import com.example.model.UserProfile
-import com.example.ui.theme.ArmoredSurface
-import com.example.ui.theme.BorderSubtle
-import com.example.ui.theme.CommandGold
 import com.example.ui.theme.CyberCyan
+import com.example.ui.theme.FfGlassBorder
+import com.example.ui.theme.FfGlassDark
+import com.example.ui.theme.FfGlassDeep
+import com.example.ui.theme.FfGoldBright
+import com.example.ui.theme.FfGoldPrimary
+import com.example.ui.theme.FfHotOrange
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.SquadEmerald
-import com.example.ui.theme.TacticalSlate
 import com.example.ui.theme.TextSecondary
 
 /**
- * Panel 2 — Full-screen PUBG-inspired Mode & Battleground Selection screen
- * with custom arena artwork, category filters, Dungeon stage picker, and map gallery.
+ * Mode & Battleground Selection Screen matching Free Fire screenshots 205650 & 205715:
+ * - Top centered category tabs with glowing amber-gold bottom indicator & vertical dividers + top-right X close
+ * - Full-bleed dark-framed mode artwork cards with corner bracket highlights & HOT badges
+ * - Bottom horizontal battleground / stage gallery strip + Gold Confirm & Deploy buttons
  */
 @Composable
 fun ModeSelectionScreen(
@@ -86,24 +86,25 @@ fun ModeSelectionScreen(
     onConfirmBack: () -> Unit,
     onDeployNow: () -> Unit
 ) {
-    // 0 = All, 1 = Classic (BR/Solo), 2 = Arena (4v4/2v2/1v1), 3 = Dungeon Co-op
+    // 0 = All, 1 = Classic, 2 = Arena, 3 = Dungeon Co-op
     var categoryIdx by remember { mutableIntStateOf(0) }
 
     val filteredModes = remember(categoryIdx) {
         when (categoryIdx) {
-            1 -> listOf(GameModeId.BATTLE_ROYALE, GameModeId.SOLO_COMBAT)
+            1 -> listOf(GameModeId.SEDO_MNO, GameModeId.BATTLE_ROYALE, GameModeId.SOLO_COMBAT)
             2 -> listOf(GameModeId.TEAM_DEATHMATCH, GameModeId.DUO_SQUAD, GameModeId.PVP_ARENA)
             3 -> listOf(GameModeId.DUNGEON_COOP)
             else -> GameModeId.entries
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(ObsidianNight)) {
-        Image(
-            painter = painterResource(arenaDrawableRes(selectedMapId)),
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF06080E))) {
+        AsyncDrawableImage(
+            resId = arenaDrawableRes(selectedMapId),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             alpha = 0.24f,
+            rgb565 = true,
             modifier = Modifier.fillMaxSize()
         )
         Box(
@@ -111,337 +112,401 @@ fun ModeSelectionScreen(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(
-                            ObsidianNight.copy(alpha = 0.84f),
-                            ObsidianNight.copy(alpha = 0.72f),
-                            ObsidianNight.copy(alpha = 0.94f)
-                        )
+                        listOf(Color(0xD6070910), Color(0xBA090D16), Color(0xEC05070C))
                     )
                 )
         )
 
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp)) {
-            // Top Bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // 1. TOP CENTERED FREE FIRE CATEGORY TABS + RIGHT CLOSE `X`
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton(
-                        onClick = onConfirmBack,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(TacticalSlate)
-                            .border(1.dp, CommandGold.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                            .testTag("mode_screen_back_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.returnLobby, tint = CommandGold)
-                    }
+                // Top-left current map badge
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(FfGlassDark)
+                        .border(0.8.dp, FfGlassBorder, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                ) {
+                    Icon(Icons.Default.Public, contentDescription = null, tint = CyberCyan, modifier = Modifier.size(14.dp))
                     Text(
-                        text = strings.selectModeAndMap,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = CommandGold,
-                        fontWeight = FontWeight.ExtraBold
+                        text = GameCatalog.mapById(selectedMapId).displayName(language),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(ArmoredSurface.copy(alpha = 0.9f))
-                            .border(1.dp, CyberCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                    ) {
-                        Icon(Icons.Default.Public, contentDescription = null, tint = CyberCyan, modifier = Modifier.size(16.dp))
-                        Text(
-                            text = GameCatalog.mapById(selectedMapId).displayName(language),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                            maxLines = 1
-                        )
-                    }
-                    OutlinedButton(onClick = onToggleLanguage, modifier = Modifier.height(48.dp)) {
-                        Text(language.label, color = CyberCyan)
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            // Main Split: Left Category Rail + Right Visual Mode & Arena Cards
-            Row(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Left Category Column
-                Column(
-                    modifier = Modifier
-                        .width(126.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(TacticalSlate.copy(alpha = 0.88f))
-                        .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                // Centered Category Tabs with Glowing Gold Underline & Hairline Dividers (matching 205650/205715)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.align(Alignment.Center)
                 ) {
                     val cats = listOf(
-                        Triple(0, strings.categoryAll, Icons.Default.SportsEsports),
-                        Triple(1, strings.categoryClassic, Icons.Default.Public),
-                        Triple(2, strings.categoryArena, Icons.Default.Shield),
-                        Triple(3, strings.categoryDungeon, Icons.Default.Groups)
+                        0 to strings.categoryAll,
+                        1 to strings.categoryClassic,
+                        2 to strings.categoryArena,
+                        3 to strings.categoryDungeon
                     )
-                    cats.forEach { (idx, label, icon) ->
+                    cats.forEachIndexed { i, (idx, label) ->
                         val active = categoryIdx == idx
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (active) Brush.horizontalGradient(listOf(CommandGold, Color(0xFFD97706)))
-                                    else Brush.horizontalGradient(listOf(ArmoredSurface, ArmoredSurface))
-                                )
+                                .height(44.dp)
                                 .clickable { categoryIdx = idx }
-                                .padding(horizontal = 10.dp)
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
                                 .testTag("mode_cat_$idx")
                         ) {
-                            Icon(icon, contentDescription = null, tint = if (active) ObsidianNight else CommandGold, modifier = Modifier.size(18.dp))
                             Text(
-                                label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (active) ObsidianNight else Color.White,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = label,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (active) FfGoldBright else Color(0xFFB4BCCE),
+                                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(if (active) 48.dp else 0.dp)
+                                    .height(2.5.dp)
+                                    .background(if (active) FfGoldPrimary else Color.Transparent)
+                            )
+                        }
+                        if (i < cats.lastIndex) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(16.dp)
+                                    .background(Color.White.copy(alpha = 0.22f))
                             )
                         }
                     }
                 }
 
-                // Right: Mode Artwork Cards + Map / Dungeon Picker
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                // Top-Right Language + Crisp Free Fire `X` Close Button
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.align(Alignment.CenterEnd)
                 ) {
-                    // Horizontal Mode Artwork Cards
-                    LazyRow(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    FfTranslucentIconBtn(
+                        icon = Icons.Default.Language,
+                        contentDescription = language.label,
+                        tint = CyberCyan,
+                        sizeDp = 40.dp,
+                        onClick = onToggleLanguage
+                    )
+                    IconButton(
+                        onClick = onConfirmBack,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0x99121620))
+                            .border(0.8.dp, FfGlassBorder, RoundedCornerShape(4.dp))
+                            .testTag("mode_screen_back_button")
                     ) {
-                        items(filteredModes, key = { it.wireKey }) { mode ->
-                            val isSelected = selectedMode == mode
-                            val previewMapId = when (mode) {
-                                GameModeId.BATTLE_ROYALE -> "desert_battlefield"
-                                GameModeId.TEAM_DEATHMATCH -> "abandoned_base"
-                                GameModeId.DUNGEON_COOP -> GameCatalog.stageByNumber(selectedStage).mapId
-                                GameModeId.SOLO_COMBAT -> "snow_zone"
-                                GameModeId.DUO_SQUAD -> "industrial_city"
-                                GameModeId.PVP_ARENA -> "dense_forest"
+                        Icon(Icons.Default.Close, contentDescription = strings.returnLobby, tint = Color.White)
+                    }
+                }
+            }
+
+            // 2. FULL-BLEED MODE ARTWORK CARDS ROW (matching 205650/205715)
+            LazyRow(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(filteredModes, key = { it.wireKey }) { mode ->
+                    val isSelected = selectedMode == mode
+                    val isHot = mode == GameModeId.SEDO_MNO || mode == GameModeId.BATTLE_ROYALE
+                    val previewMapId = when (mode) {
+                        GameModeId.SEDO_MNO -> selectedMapId
+                        GameModeId.BATTLE_ROYALE -> "desert_battlefield"
+                        GameModeId.TEAM_DEATHMATCH -> "abandoned_base"
+                        GameModeId.DUNGEON_COOP -> GameCatalog.stageByNumber(selectedStage).mapId
+                        GameModeId.SOLO_COMBAT -> "snow_zone"
+                        GameModeId.DUO_SQUAD -> "industrial_city"
+                        GameModeId.PVP_ARENA -> "dense_forest"
+                    }
+                    val cardMapName = GameCatalog.mapById(previewMapId).displayName(language)
+
+                    Box(
+                        modifier = Modifier
+                            .width(232.dp)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(4.dp))
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) FfGoldBright else FfGlassBorder,
+                                shape = RoundedCornerShape(4.dp)
+                            )
+                            .clickable { onSelectMode(mode) }
+                            .testTag("mode_chip_${mode.wireKey}")
+                    ) {
+                        AsyncDrawableImage(
+                            resId = arenaDrawableRes(previewMapId),
+                            contentDescription = if (language == AppLanguage.AR) mode.ar else mode.en,
+                            contentScale = ContentScale.Crop,
+                            sampleSize = 2,
+                            rgb565 = true,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Black.copy(alpha = 0.08f),
+                                            Color.Black.copy(alpha = 0.42f),
+                                            Color(0xEB070910)
+                                        )
+                                    )
+                                )
+                        )
+
+                        // Corner tactical reticle brackets when selected (matching 205715)
+                        if (isSelected) {
+                            Canvas(modifier = Modifier.matchParentSize()) {
+                                val len = 14.dp.toPx()
+                                val sw = 2.5.dp.toPx()
+                                val c = FfGoldBright
+                                drawLine(c, Offset(0f, 0f), Offset(len, 0f), sw)
+                                drawLine(c, Offset(0f, 0f), Offset(0f, len), sw)
+                                drawLine(c, Offset(size.width, 0f), Offset(size.width - len, 0f), sw)
+                                drawLine(c, Offset(size.width, 0f), Offset(size.width, len), sw)
+                                drawLine(c, Offset(0f, size.height), Offset(len, size.height), sw)
+                                drawLine(c, Offset(0f, size.height), Offset(0f, size.height - len), sw)
+                                drawLine(c, Offset(size.width, size.height), Offset(size.width - len, size.height), sw)
+                                drawLine(c, Offset(size.width, size.height), Offset(size.width, size.height - len), sw)
                             }
+                        }
+
+                        // Top-right HOT / Selected badge
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (isHot) {
+                                Text(
+                                    text = "HOT",
+                                    fontSize = 10.sp,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier
+                                        .background(FfHotOrange, RoundedCornerShape(2.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = FfGoldBright,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .background(ObsidianNight.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
+                                )
+                            }
+                        }
+
+                        // Bottom Mode Title + Golden Accent Rule + Map Pill (matching 205650/205715)
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val countTag = if (mode == GameModeId.SEDO_MNO) {
+                                "25 ${strings.hostilesRemainingLabel}"
+                            } else {
+                                "${mode.defaultMaxPlayers} ${strings.playersSuffix}"
+                            }
+                            Text(
+                                text = countTag,
+                                fontSize = 10.sp,
+                                color = FfGoldBright,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = if (language == AppLanguage.AR) mode.ar else mode.en,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Box(
                                 modifier = Modifier
-                                    .width(210.dp)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .border(
-                                        width = if (isSelected) 2.5.dp else 1.dp,
-                                        color = if (isSelected) CommandGold else BorderSubtle,
-                                        shape = RoundedCornerShape(16.dp)
-                                    )
-                                    .clickable { onSelectMode(mode) }
-                                    .testTag("mode_chip_${mode.wireKey}")
+                                    .fillMaxWidth()
+                                    .height(1.5.dp)
+                                    .background(if (isSelected) FfGoldPrimary else Color.White.copy(alpha = 0.25f))
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Image(
-                                    painter = painterResource(arenaDrawableRes(previewMapId)),
-                                    contentDescription = if (language == AppLanguage.AR) mode.ar else mode.en,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                Box(
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                listOf(
-                                                    Color.Black.copy(alpha = 0.12f),
-                                                    Color.Black.copy(alpha = 0.45f),
-                                                    ObsidianNight.copy(alpha = 0.94f)
-                                                )
-                                            )
-                                        )
-                                )
-                                if (isSelected) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(8.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(CommandGold)
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    ) {
-                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ObsidianNight, modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                                Column(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(Color(0x99121620))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
+                                    Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
                                     Text(
-                                        text = if (language == AppLanguage.AR) mode.ar else mode.en,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = if (isSelected) CommandGold else Color.White,
-                                        fontWeight = FontWeight.ExtraBold,
+                                        text = cardMapName,
+                                        fontSize = 10.sp,
+                                        color = Color(0xFFE2E8F0),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = if (language == AppLanguage.AR) mode.descAr else mode.descEn,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.85f),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "• ${mode.defaultMaxPlayers} ${strings.playersSuffix} •",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                        color = CyberCyan,
-                                        fontWeight = FontWeight.Bold
-                                    )
                                 }
-                            }
-                        }
-                    }
-
-                    // Bottom Strip: Arena Artwork Selector or Dungeon Stage Selector
-                    if (selectedMode == GameModeId.DUNGEON_COOP) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(strings.selectStage, style = MaterialTheme.typography.labelLarge, color = CommandGold, fontWeight = FontWeight.Bold)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(GameCatalog.dungeonStages, key = { it.stageNumber }) { st ->
-                                    val unlocked = st.stageNumber <= profile.dungeonStageUnlocked.toInt()
-                                    val stTitle = if (language == AppLanguage.AR) st.titleAr else st.titleEn
-                                    FilterChip(
-                                        selected = selectedStage == st.stageNumber,
-                                        enabled = unlocked,
-                                        onClick = {
-                                            onSelectStage(st.stageNumber)
-                                            onSelectMap(st.mapId)
-                                        },
-                                        label = { Text("${st.stageNumber}. $stTitle") },
-                                        leadingIcon = if (!unlocked) {
-                                            { Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                                        } else null,
-                                        modifier = Modifier.height(48.dp).testTag("stage_chip_${st.stageNumber}")
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(strings.selectMap, style = MaterialTheme.typography.labelLarge, color = CommandGold, fontWeight = FontWeight.Bold)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(GameCatalog.maps, key = { it.id }) { map ->
-                                    val mapSelected = selectedMapId == map.id
-                                    Box(
-                                        modifier = Modifier
-                                            .width(156.dp)
-                                            .height(70.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .border(
-                                                width = if (mapSelected) 2.dp else 1.dp,
-                                                color = if (mapSelected) CommandGold else BorderSubtle,
-                                                shape = RoundedCornerShape(12.dp)
-                                            )
-                                            .clickable { onSelectMap(map.id) }
-                                            .testTag("map_chip_${map.id}")
-                                    ) {
-                                        Image(
-                                            painter = painterResource(arenaDrawableRes(map.id)),
-                                            contentDescription = map.displayName(language),
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        listOf(Color.Transparent, ObsidianNight.copy(alpha = 0.88f))
-                                                    )
-                                                )
-                                        )
-                                        Text(
-                                            text = map.displayName(language),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (mapSelected) CommandGold else Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = if (language == AppLanguage.AR) mode.descAr else mode.descEn,
+                                    fontSize = 9.sp,
+                                    color = TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(start = 6.dp)
+                                )
                             }
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-
-            // Footer Bar: Selected Mode + OK + Deploy
+            // 3. BOTTOM BATTLEGROUND / STAGE STRIP + CONFIRM/DEPLOY BAR
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(TacticalSlate.copy(alpha = 0.92f))
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(FfGlassDeep)
+                    .border(0.8.dp, FfGlassBorder, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val activeModeName = if (language == AppLanguage.AR) selectedMode.ar else selectedMode.en
-                val activeArenaName = if (selectedMode == GameModeId.DUNGEON_COOP) {
-                    val st = GameCatalog.stageByNumber(selectedStage)
-                    "${strings.hudStage} ${st.stageNumber}: ${if (language == AppLanguage.AR) st.titleAr else st.titleEn}"
+                if (selectedMode == GameModeId.DUNGEON_COOP) {
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items(GameCatalog.dungeonStages, key = { it.stageNumber }) { st ->
+                            val unlocked = st.stageNumber <= profile.dungeonStageUnlocked.toInt()
+                            val sel = selectedStage == st.stageNumber
+                            val stTitle = if (language == AppLanguage.AR) st.titleAr else st.titleEn
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(if (sel) FfGoldPrimary else Color(0xAA141926))
+                                    .border(
+                                        0.8.dp,
+                                        if (sel) FfGoldBright else FfGlassBorder,
+                                        RoundedCornerShape(4.dp)
+                                    )
+                                    .clickable(enabled = unlocked) {
+                                        onSelectStage(st.stageNumber)
+                                        onSelectMap(st.mapId)
+                                    }
+                                    .padding(horizontal = 10.dp)
+                                    .testTag("stage_chip_${st.stageNumber}")
+                            ) {
+                                if (!unlocked) {
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(13.dp))
+                                }
+                                Text(
+                                    text = "${st.stageNumber}. $stTitle",
+                                    fontSize = 11.sp,
+                                    color = if (sel) ObsidianNight else if (unlocked) Color.White else TextSecondary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 } else {
-                    GameCatalog.mapById(selectedMapId).displayName(language)
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items(GameCatalog.maps, key = { it.id }) { map ->
+                            val mapSelected = selectedMapId == map.id
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(if (mapSelected) Color(0xD92B2210) else Color(0xAA121622))
+                                    .border(
+                                        if (mapSelected) 1.5.dp else 0.8.dp,
+                                        if (mapSelected) FfGoldBright else FfGlassBorder,
+                                        RoundedCornerShape(4.dp)
+                                    )
+                                    .clickable { onSelectMap(map.id) }
+                                    .padding(horizontal = 6.dp)
+                                    .testTag("map_chip_${map.id}")
+                            ) {
+                                AsyncDrawableImage(
+                                    resId = arenaDrawableRes(map.id),
+                                    contentDescription = map.displayName(language),
+                                    contentScale = ContentScale.Crop,
+                                    sampleSize = 2,
+                                    rgb565 = true,
+                                    modifier = Modifier
+                                        .size(width = 48.dp, height = 32.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                )
+                                Text(
+                                    text = map.displayName(language),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (mapSelected) FfGoldBright else Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
-                Text(
-                    text = "${strings.selectedModePrefix} $activeModeName • $activeArenaName",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+
+                // Right CTA Buttons: Deploy Now + Confirm OK
+                FfSteelSecondaryButton(
+                    text = strings.okButton,
+                    height = 44.dp,
+                    onClick = onConfirmBack,
+                    modifier = Modifier.widthIn(min = 98.dp).testTag("mode_select_ok_button")
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = onDeployNow,
-                        modifier = Modifier.height(48.dp).testTag("mode_deploy_now_btn")
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = SquadEmerald)
-                        Spacer(Modifier.width(4.dp))
-                        Text(strings.startHeroBtn, color = SquadEmerald, fontWeight = FontWeight.Bold)
-                    }
-                    Button(
-                        onClick = onConfirmBack,
-                        colors = ButtonDefaults.buttonColors(containerColor = CommandGold, contentColor = ObsidianNight),
-                        modifier = Modifier.width(120.dp).height(48.dp).testTag("mode_select_ok_button")
-                    ) {
-                        Text(strings.okButton, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
+                FfGoldActionButton(
+                    text = strings.startHeroBtn,
+                    icon = Icons.Default.PlayArrow,
+                    height = 44.dp,
+                    onClick = onDeployNow,
+                    modifier = Modifier.widthIn(min = 128.dp).testTag("mode_deploy_now_btn")
+                )
             }
         }
     }
